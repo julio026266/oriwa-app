@@ -1,0 +1,21 @@
+name: oriwa_captain
+description: Oriwa Captain — go online, accept ride requests, and run trips.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  oriwa_core:
+    path: ../../packages/oriwa_core
+  flutter_map: ^6.1.0
+  latlong2: ^0.9.1
+
+dev_dependencies:
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true

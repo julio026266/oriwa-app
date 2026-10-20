@@ -1,0 +1,20 @@
+name: oriwa_host
+description: Oriwa Host — admin control centre for dispatch, rates, surge, fleet and settlements.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  oriwa_core:
+    path: ../../packages/oriwa_core
+  http: ^1.2.2
+
+dev_dependencies:
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true

@@ -1,0 +1,12 @@
+node_modules/
+*.db
+*.db-wal
+*.db-shm
+.env
+dist/
+build/
+.dart_tool/
+.flutter-plugins*
+*.iml
+.idea/
+.DS_Store

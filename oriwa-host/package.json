@@ -1,0 +1,21 @@
+{
+  "name": "oriwa-host",
+  "version": "0.1.0",
+  "description": "Oriwa Host — dispatch backend that controls ride requests between riders and captains",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "seed": "node src/seed.js",
+    "smoke": "node test/smoke.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.8.1",
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "nanoid": "^5.0.9",
+    "socket.io": "^4.8.1"
+  },
+  "license": "UNLICENSED"
+}
