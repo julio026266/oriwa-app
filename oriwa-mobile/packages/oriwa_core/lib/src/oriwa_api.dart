@@ -40,7 +40,7 @@ class OriwaApi {
     }
   }
 
-  static const _active = ['requested', 'dispatching', 'accepted', 'arrived', 'in_progress'];
+  static const _live = ['dispatching', 'accepted', 'arrived', 'in_progress'];
 
   // ------------------------------------------------------------ Oriwa Rides
   Future<Map<String, dynamic>?> myRider() =>
@@ -61,20 +61,56 @@ class OriwaApi {
     required String product, required PaymentMethod payment,
     required double pickupLat, required double pickupLng, required String pickupLabel,
     required double dropoffLat, required double dropoffLng, required String dropoffLabel,
+    String kind = 'ride', String? recipientName, String? recipientPhone, String? parcelNote,
+    DateTime? scheduledFor, String? promo,
   }) async {
     final row = await _rpc('request_trip', {
       'p_product': product,
       'p_pickup_lat': pickupLat, 'p_pickup_lng': pickupLng, 'p_pickup_label': pickupLabel,
       'p_dropoff_lat': dropoffLat, 'p_dropoff_lng': dropoffLng, 'p_dropoff_label': dropoffLabel,
       'p_payment_method': payment.name,
+      if (kind != 'ride') 'p_kind': kind,
+      if (recipientName != null) 'p_recipient_name': recipientName,
+      if (recipientPhone != null) 'p_recipient_phone': recipientPhone,
+      if (parcelNote != null) 'p_parcel_note': parcelNote,
+      if (scheduledFor != null) 'p_scheduled_for': scheduledFor.toUtc().toIso8601String(),
+      if (promo != null && promo.trim().isNotEmpty) 'p_promo': promo.trim(),
     });
     return Trip.fromRow(Map<String, dynamic>.from(row as Map));
   }
 
-  /// The rider's trip still in progress, if any (to resume after reopening the app).
+  /// Host-controlled home screen: services on/off, banners, deliveries, scheduling.
+  Future<AppConfig> appConfig(String app) async =>
+      AppConfig.fromJson(Map<String, dynamic>.from(await _rpc('app_config', {'p_app': app}) as Map));
+
+  /// Upfront price for every service, including ones that are switched off.
+  Future<List<ServiceQuote>> quoteAll(double pLat, double pLng, double dLat, double dLng,
+      {String kind = 'ride', bool scheduled = false}) async {
+    final j = await _rpc('quote_all', {
+      'p_pickup_lat': pLat, 'p_pickup_lng': pLng, 'p_dropoff_lat': dLat, 'p_dropoff_lng': dLng,
+      'p_kind': kind, 'p_scheduled': scheduled,
+    });
+    return [for (final x in (j as List)) ServiceQuote.fromJson(Map<String, dynamic>.from(x as Map))];
+  }
+
+  /// Validates a promo code for this rider; returns (code, discount, description).
+  Future<({String code, int discount, String? description})> checkPromo(String code, String product, int fare) async {
+    final j = Map<String, dynamic>.from(await _rpc('check_promo', {'p_code': code, 'p_product': product, 'p_fare': fare}) as Map);
+    return (code: j['code'] as String, discount: (j['discount'] as num).toInt(), description: j['description'] as String?);
+  }
+
+  /// Past and upcoming trips for the Activity tab (newest first).
+  Future<List<Trip>> riderTrips(String riderId, {int limit = 40}) async {
+    final rows = await db.from('trips').select().eq('rider_id', riderId)
+        .order('requested_at', ascending: false).limit(limit);
+    return [for (final r in rows) Trip.fromRow(r)];
+  }
+
+  /// The rider's trip happening now, if any (to resume after reopening the app).
+  /// Future bookings (status requested) are not included.
   Future<Trip?> myActiveRiderTrip(String riderId) async {
     final row = await db.from('trips').select().eq('rider_id', riderId)
-        .inFilter('status', _active).order('requested_at', ascending: false).limit(1).maybeSingle();
+        .inFilter('status', _live).order('requested_at', ascending: false).limit(1).maybeSingle();
     return row == null ? null : Trip.fromRow(row);
   }
 
@@ -156,6 +192,18 @@ class OriwaApi {
           ?.toString() ?? 'Top-up started';
 
   // ------------------------------------------------------------------ shared
+  /// "Help" requests to Oriwa Host. [app] is 'rides' or 'captain'.
+  Future<void> submitTicket(String app, String subject, String body, {String? tripId}) =>
+      _rpc('submit_ticket', {'p_app': app, 'p_subject': subject, 'p_body': body, 'p_trip': tripId});
+
+  Future<List<SupportTicket>> myTickets() async {
+    final rows = await db.from('support_tickets').select().eq('user_id', userId!)
+        .order('created_at', ascending: false).limit(20);
+    return [for (final r in rows) SupportTicket.fromRow(r)];
+  }
+
+  Future<void> closeTicket(String id) => _rpc('close_ticket', {'p_ticket': id});
+
   Future<void> cancelTrip(String tripId, [String? reason]) =>
       _rpc('cancel_trip', {'p_trip': tripId, 'p_reason': reason});
 
@@ -195,6 +243,34 @@ class OriwaApi {
   Future<void> adminSetRates(String product, int base, int perKm, int perMin, int minFare) => _rpc('admin_set_rates', {
         'p_product': product, 'p_base': base, 'p_per_km': perKm, 'p_per_min': perMin, 'p_min_fare': minFare,
       });
+
+  Future<void> adminSetService(String product, {bool? enabled, String? label, String? tagline}) =>
+      _rpc('admin_set_service', {'p_product': product, 'p_enabled': enabled, 'p_label': label, 'p_tagline': tagline});
+  Future<void> adminSetOptions({bool? deliveries, bool? scheduling, int? deliveryFee, String? supportPhone}) =>
+      _rpc('admin_set_options', {
+        'p_deliveries_enabled': deliveries, 'p_scheduling_enabled': scheduling,
+        'p_delivery_fee': deliveryFee, 'p_support_phone': supportPhone,
+      });
+  Future<void> adminSavePromo({required String code, required String kind, required int value, String? description,
+      int? maxDiscount, String? product, int? maxUses, int perRider = 1, DateTime? expiresAt, bool active = true}) =>
+      _rpc('admin_save_promo', {
+        'p_code': code, 'p_kind': kind, 'p_value': value, 'p_description': description,
+        'p_max_discount': maxDiscount, 'p_product': product, 'p_max_uses': maxUses, 'p_per_rider': perRider,
+        'p_expires_at': expiresAt?.toUtc().toIso8601String(), 'p_active': active,
+      });
+  Future<void> adminSetPromoActive(String code, bool active) =>
+      _rpc('admin_set_promo_active', {'p_code': code, 'p_active': active});
+  Future<void> adminSaveAnnouncement({String? id, required String title, String? body, String audience = 'all',
+      DateTime? endsAt, bool active = true}) =>
+      _rpc('admin_save_announcement', {
+        'p_id': id, 'p_title': title, 'p_body': body, 'p_audience': audience,
+        'p_ends_at': endsAt?.toUtc().toIso8601String(), 'p_active': active,
+      });
+  Future<void> adminDeleteAnnouncement(String id) => _rpc('admin_delete_announcement', {'p_id': id});
+  Future<void> adminReplyTicket(String id, String reply, {bool close = false}) =>
+      _rpc('admin_reply_ticket', {'p_ticket': id, 'p_reply': reply, 'p_close': close});
+  Future<void> adminSetRiderBlocked(String riderId, bool blocked, [String? reason]) =>
+      _rpc('admin_set_rider_blocked', {'p_rider': riderId, 'p_blocked': blocked, 'p_reason': reason});
 
   Future<void> signOut() => db.auth.signOut();
 }

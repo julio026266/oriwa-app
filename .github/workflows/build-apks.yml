@@ -50,6 +50,10 @@ jobs:
           sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>\n    <application#' "$M"
           sed -i 's#android:label="[^"]*"#android:label="${{ matrix.label }}"#' "$M"
 
+      - name: Oriwa launcher icon
+        working-directory: oriwa-mobile/apps/${{ matrix.app }}
+        run: cp -r ../../branding/${{ matrix.app }}/mipmap-* android/app/src/main/res/
+
       - name: Resolve dependencies
         working-directory: oriwa-mobile/apps/${{ matrix.app }}
         run: flutter pub get

@@ -2,14 +2,17 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'branding.dart';
 import 'config.dart';
 
 /// Shows a sign-in / create-account screen until there is a session, then [child].
 class OriwaAuthGate extends StatefulWidget {
-  const OriwaAuthGate({super.key, required this.appName, required this.tagline, required this.child});
+  const OriwaAuthGate({super.key, required this.appName, required this.tagline, required this.child,
+      this.brand = OriwaBrand.rides});
   final String appName;
   final String tagline;
   final Widget child;
+  final OriwaBrand brand;
 
   @override
   State<OriwaAuthGate> createState() => _OriwaAuthGateState();
@@ -35,12 +38,13 @@ class _OriwaAuthGateState extends State<OriwaAuthGate> {
 
   @override
   Widget build(BuildContext context) =>
-      _session == null ? _SignIn(appName: widget.appName, tagline: widget.tagline) : widget.child;
+      _session == null ? _SignIn(appName: widget.appName, tagline: widget.tagline, brand: widget.brand) : widget.child;
 }
 
 class _SignIn extends StatefulWidget {
-  const _SignIn({required this.appName, required this.tagline});
+  const _SignIn({required this.appName, required this.tagline, required this.brand});
   final String appName, tagline;
+  final OriwaBrand brand;
   @override
   State<_SignIn> createState() => _SignInState();
 }
@@ -48,7 +52,7 @@ class _SignIn extends StatefulWidget {
 class _SignInState extends State<_SignIn> {
   final _email = TextEditingController();
   final _password = TextEditingController();
-  bool _creating = false, _busy = false;
+  bool _creating = false, _busy = false, _agreed = false;
   String? _message;
 
   Future<void> _submit() async {
@@ -57,6 +61,10 @@ class _SignInState extends State<_SignIn> {
     final password = _password.text;
     if (!email.contains('@') || password.length < 6) {
       setState(() => _message = 'Enter your email and a password of at least 6 characters.');
+      return;
+    }
+    if (_creating && !_agreed) {
+      setState(() => _message = 'Tick the box to agree to the Oriwa Terms and Privacy Policy.');
       return;
     }
     setState(() { _busy = true; _message = null; });
@@ -76,27 +84,45 @@ class _SignInState extends State<_SignIn> {
     }
   }
 
+  void _showTerms() => showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('Oriwa Terms & Privacy'),
+        content: const SingleChildScrollView(child: Text(
+          'Oriwa connects riders with independent, verified captains in Bushenyi–Ishaka.\n\n'
+          '• Fares are shown before you book and set by Oriwa Host; surge may apply when demand is high.\n'
+          '• Pay by cash, MTN MoMo or Airtel Money. Promo discounts are paid by Oriwa.\n'
+          '• Captains must pass ID, licence and vehicle checks and a daily safety check.\n'
+          '• Riders and captains must treat each other with respect; Oriwa Host may suspend accounts that break these rules.\n\n'
+          'Privacy: we use your name, phone and trip locations only to run your trips, keep you safe and settle payments. '
+          'Captain ID photos are private to Oriwa Host. We never sell your data.')),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+      ));
+
   @override
   Widget build(BuildContext context) {
+    final b = widget.brand;
+    final dark = b != OriwaBrand.captain;
+    final top = b.background;
+    final bottom = Color.lerp(top, dark ? Colors.black : Colors.white, .18)!;
     return Scaffold(
-      backgroundColor: kBrand,
-      body: SafeArea(
+      body: Container(
+        decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [top, bottom])),
+        child: SafeArea(
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                const Icon(Icons.location_on, color: kAccent, size: 56),
-                const SizedBox(height: 8),
-                Text(widget.appName, textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 4),
-                Text(widget.tagline, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFFBFE0D1))),
+                Center(child: OriwaLogo(brand: b, size: 64, onDark: dark)),
+                const SizedBox(height: 14),
+                Text(widget.tagline, textAlign: TextAlign.center,
+                    style: TextStyle(color: dark ? const Color(0xFFBFE0D1) : kBrand, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 28),
                 Card(
+                  elevation: 6,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
                   child: Padding(
-                    padding: const EdgeInsets.all(18),
+                    padding: const EdgeInsets.all(20),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       Text(_creating ? 'Create your account' : 'Sign in',
                           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
@@ -108,13 +134,27 @@ class _SignInState extends State<_SignIn> {
                       TextField(controller: _password, obscureText: true,
                           decoration: const InputDecoration(labelText: 'Password', border: OutlineInputBorder()),
                           onSubmitted: (_) => _submit()),
+                      if (_creating) Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Row(children: [
+                          Checkbox(value: _agreed, activeColor: kBrand, onChanged: (v) => setState(() => _agreed = v ?? false)),
+                          Expanded(child: GestureDetector(
+                            onTap: _showTerms,
+                            child: const Text.rich(TextSpan(text: 'I agree to the Oriwa ', children: [
+                              TextSpan(text: 'Terms and Privacy Policy',
+                                  style: TextStyle(color: kBrand2, fontWeight: FontWeight.w700, decoration: TextDecoration.underline)),
+                            ])),
+                          )),
+                        ]),
+                      ),
                       if (_message != null) Padding(
                         padding: const EdgeInsets.only(top: 12),
                         child: Text(_message!, style: const TextStyle(color: kBrand2, fontWeight: FontWeight.w600)),
                       ),
                       const SizedBox(height: 14),
                       FilledButton(
-                        style: FilledButton.styleFrom(backgroundColor: kBrand, padding: const EdgeInsets.all(15)),
+                        style: FilledButton.styleFrom(backgroundColor: kBrand, padding: const EdgeInsets.all(15),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
                         onPressed: _busy ? null : _submit,
                         child: Text(_busy ? 'Please wait…' : (_creating ? 'Create account' : 'Sign in')),
                       ),
@@ -129,7 +169,7 @@ class _SignInState extends State<_SignIn> {
             ),
           ),
         ),
-      ),
+      )),
     );
   }
 }

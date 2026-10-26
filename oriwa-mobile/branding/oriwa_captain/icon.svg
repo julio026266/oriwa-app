@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<defs><linearGradient id="gcaptain" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F5A623"/><stop offset="1" stop-color="#FFC24D"/></linearGradient></defs>
+<rect width="512" height="512" rx="112" fill="url(#gcaptain)"/>
+<g transform="translate(35.8 19.5) scale(0.86)">
+  <ellipse cx="256" cy="440" rx="62" ry="13" fill="#000" opacity=".16"/>
+  <path d="M256 432 C 214 372 146 300 146 222 A110 110 0 1 1 366 222 C 366 300 298 372 256 430 Z" fill="#0E4D3A"/>
+  <path d="M 172 190 A 92 92 0 0 1 250 128" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="12" stroke-linecap="round"/>
+  <circle cx="256" cy="222" r="60" fill="#F5A623"/>
+  <circle cx="256" cy="222" r="26" fill="#FFFFFF"/>
+  <g fill="none" stroke="#0E4D3A" stroke-width="20" stroke-linecap="round">
+    <path d="M 378.9 135.9 A150 150 0 0 1 378.9 308.1"/><path d="M 133.1 135.9 A150 150 0 0 0 133.1 308.1"/>
+    <path d="M 415.7 110.1 A195 195 0 0 1 415.7 333.9" stroke="#FFF4DA"/><path d="M 96.3 110.1 A195 195 0 0 0 96.3 333.9" stroke="#FFF4DA"/>
+  </g>
+</g>
+</svg>

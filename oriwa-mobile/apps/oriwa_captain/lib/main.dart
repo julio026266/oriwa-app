@@ -17,6 +17,7 @@ class OriwaCaptainApp extends StatelessWidget {
         theme: oriwaTheme(),
         home: const OriwaAuthGate(
           appName: 'Oriwa Captain',
+          brand: OriwaBrand.captain,
           tagline: 'Drive with Oriwa in Bushenyi–Ishaka.',
           child: CaptainBoot(),
         ),
@@ -178,6 +179,7 @@ class _CaptainHomeState extends State<CaptainHome> {
   List<Trip> offers = [];
   List<Trip> active = [];
   int openCount = 0;
+  List<({String id, String title, String? body})> banners = const [];
   final _subs = <StreamSubscription>[];
   Timer? _gps, _tick, _board;
   DateTime _lastNudge = DateTime.fromMillisecondsSinceEpoch(0);
@@ -196,6 +198,7 @@ class _CaptainHomeState extends State<CaptainHome> {
     _subs.add(api.watchOffers(widget.captainId).listen((o) { if (mounted) setState(() => offers = o); }));
     _subs.add(api.watchCaptainTrips(widget.captainId).listen((t) { if (mounted) setState(() => active = t); }));
     _loadDocs();
+    _loadBanners();
     _tick = Timer.periodic(const Duration(milliseconds: 500), (_) {
       if (!mounted) return;
       final now = DateTime.now();
@@ -212,6 +215,13 @@ class _CaptainHomeState extends State<CaptainHome> {
     try {
       final d = await api.myDocuments(widget.captainId);
       if (mounted) setState(() => docs = d);
+    } catch (_) {}
+  }
+
+  Future<void> _loadBanners() async {
+    try {
+      final c = await api.appConfig('captain');
+      if (mounted) setState(() => banners = c.announcements);
     } catch (_) {}
   }
 
@@ -321,14 +331,37 @@ class _CaptainHomeState extends State<CaptainHome> {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: kBrand, foregroundColor: Colors.white,
-        title: Text(c == null ? 'Oriwa Captain' : c.name),
-        actions: [IconButton(onPressed: api.signOut, icon: const Icon(Icons.logout), tooltip: 'Sign out')],
+        titleSpacing: 8,
+        title: Row(children: [
+          const OriwaMark(brand: OriwaBrand.captain, size: 34),
+          const SizedBox(width: 8),
+          Expanded(child: Text(c == null ? 'Oriwa Captain' : c.name, overflow: TextOverflow.ellipsis)),
+        ]),
+        actions: [
+          IconButton(icon: const Icon(Icons.support_agent), tooltip: 'Help & Support',
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HelpPage(app: 'captain')))),
+          IconButton(onPressed: api.signOut, icon: const Icon(Icons.logout), tooltip: 'Sign out'),
+        ],
       ),
       body: c == null
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
-              onRefresh: () async { await _loadDocs(); await _refreshBoardCount(); },
+              onRefresh: () async { await _loadDocs(); await _loadBanners(); await _refreshBoardCount(); },
               child: ListView(padding: const EdgeInsets.all(16), children: [
+                for (final b in banners) Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(14),
+                      gradient: const LinearGradient(colors: [Color(0xFFFFF1D6), Color(0xFFFFD68A)])),
+                  child: Row(children: [
+                    const Icon(Icons.campaign, color: kAccentInk),
+                    const SizedBox(width: 10),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(b.title, style: const TextStyle(fontWeight: FontWeight.w800, color: kAccentInk)),
+                      if (b.body != null) Text(b.body!, style: const TextStyle(color: kAccentInk)),
+                    ])),
+                  ]),
+                ),
                 _statusCard(c),
                 const SizedBox(height: 12),
                 if (active.isNotEmpty) _activeCard(active.first)
@@ -487,7 +520,8 @@ class _CaptainHomeState extends State<CaptainHome> {
     final left = t.offerExpiresAt == null ? 12.0 : t.offerExpiresAt!.difference(DateTime.now()).inMilliseconds / 1000.0;
     return _card(border: kAccent, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
-        Expanded(child: Text('New ${t.product} request', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
+        Expanded(child: Text(t.isDelivery ? 'New parcel delivery' : 'New ${t.product} request',
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
         Text(formatUgx(t.fare), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: kBrand)),
       ]),
       const SizedBox(height: 4),
@@ -524,13 +558,20 @@ class _CaptainHomeState extends State<CaptainHome> {
       Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
       const SizedBox(height: 4),
       Text('${t.riderName} · ${formatUgx(t.fare)} · ${t.paymentMethod.label}', style: const TextStyle(color: Colors.black54)),
+      if (t.isDelivery) Padding(padding: const EdgeInsets.only(top: 4), child: Text(
+          'Parcel for ${t.recipientName ?? '—'} · ${t.recipientPhone ?? ''}${t.parcelNote != null ? ' · ${t.parcelNote}' : ''}',
+          style: const TextStyle(fontWeight: FontWeight.w700))),
       const SizedBox(height: 10),
       t.status == TripStatus.inProgress
           ? _place(Icons.place, kAccent, 'Drop-off', t.dropoffLabel ?? 'Drop-off')
           : _place(Icons.trip_origin, kBrand, 'Pickup', t.pickupLabel ?? 'Pickup'),
-      if (t.paymentMethod == PaymentMethod.cash && t.status == TripStatus.inProgress) const Padding(
-        padding: EdgeInsets.only(top: 6),
-        child: Text('Collect the fare in cash. 12% commission comes off your float.', style: TextStyle(color: Colors.black54)),
+      if (t.paymentMethod == PaymentMethod.cash && t.status == TripStatus.inProgress) Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(t.discount > 0
+            ? 'Collect ${formatUgx(t.payable)} in cash — the rider used promo ${t.promoCode ?? ''}. '
+              'Oriwa adds the ${formatUgx(t.discount)} discount to your float; 12% commission comes off it.'
+            : 'Collect the fare in cash. 12% commission comes off your float.',
+            style: const TextStyle(color: Colors.black54)),
       ),
       const SizedBox(height: 12),
       SizedBox(width: double.infinity, child: FilledButton(
@@ -640,7 +681,7 @@ class _OpenRequestsPageState extends State<OpenRequestsPage> {
                               border: Border.all(color: const Color(0xFFE1E6DF))),
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Row(children: [
-                              Expanded(child: Text('${t.awayLabel}${t.zone != null ? ' · ${t.zone}' : ''}',
+                              Expanded(child: Text('${t.kind == 'delivery' ? 'Parcel · ' : ''}${t.awayLabel}${t.zone != null ? ' · ${t.zone}' : ''}',
                                   style: const TextStyle(fontWeight: FontWeight.w800))),
                               Text(formatUgx(t.fare), style: const TextStyle(fontWeight: FontWeight.w800, color: kBrand, fontSize: 16)),
                             ]),

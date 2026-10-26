@@ -7,3 +7,5 @@ export 'src/models.dart';
 export 'src/oriwa_api.dart';
 export 'src/auth_gate.dart';
 export 'src/location.dart';
+export 'src/branding.dart';
+export 'src/help_page.dart';

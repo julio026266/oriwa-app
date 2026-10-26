@@ -65,7 +65,7 @@ Deno.serve(async (req) => {
     const { data: rider } = await db.from("riders").select("id").eq("user_id", user.id).maybeSingle();
     if (!rider) return json({ error: "Create your Oriwa Rides profile first" }, 403);
     const { data: trip } = await db.from("trips")
-      .select("id, rider_id, fare, status, payment_method, payment_status")
+      .select("id, rider_id, fare, discount, status, payment_method, payment_status")
       .eq("id", String(body.trip_id ?? "")).maybeSingle();
     if (!trip || trip.rider_id !== rider.id) return json({ error: "Trip not found" }, 404);
     if (trip.payment_method !== "momo" && trip.payment_method !== "airtel") {
@@ -75,7 +75,8 @@ Deno.serve(async (req) => {
     if (!["arrived", "in_progress", "completed"].includes(trip.status)) {
       return json({ error: "You can pay once your captain has arrived" }, 400);
     }
-    amount = trip.fare;
+    amount = trip.fare - (trip.discount ?? 0);   // promo discounts are funded by Oriwa
+    if (amount <= 0) return json({ error: "Nothing to pay — your promo covers this trip" }, 409);
     tripId = trip.id;
   } else {
     return json({ error: "purpose must be topup or fare" }, 400);

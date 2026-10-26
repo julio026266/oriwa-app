@@ -75,6 +75,10 @@ class Trip {
   final String? offerCaptainId;
   final DateTime? offerExpiresAt;
   final int? riderRating;
+  final String kind; // ride | delivery
+  final int discount;
+  final String? promoCode, recipientName, recipientPhone, parcelNote;
+  final DateTime? scheduledFor, requestedAt, completedAt;
 
   const Trip({
     required this.id, required this.product, required this.status, required this.paymentMethod,
@@ -83,6 +87,8 @@ class Trip {
     this.pickupLabel, this.dropoffLabel,
     required this.distanceM, required this.durationS, required this.fare, required this.commission,
     required this.riderName, this.captainId, this.offerCaptainId, this.offerExpiresAt, this.riderRating,
+    this.kind = 'ride', this.discount = 0, this.promoCode, this.recipientName, this.recipientPhone, this.parcelNote,
+    this.scheduledFor, this.requestedAt, this.completedAt,
   });
 
   factory Trip.fromRow(Map<String, dynamic> r) => Trip(
@@ -103,7 +109,24 @@ class Trip {
         offerCaptainId: r['offer_captain_id'] as String?,
         offerExpiresAt: _t(r['offer_expires_at']),
         riderRating: r['rider_rating'] == null ? null : _i(r['rider_rating']),
+        kind: (r['kind'] as String?) ?? 'ride',
+        discount: _i(r['discount']),
+        promoCode: r['promo_code'] as String?,
+        recipientName: r['recipient_name'] as String?,
+        recipientPhone: r['recipient_phone'] as String?,
+        parcelNote: r['parcel_note'] as String?,
+        scheduledFor: _t(r['scheduled_for']),
+        requestedAt: _t(r['requested_at']),
+        completedAt: _t(r['completed_at']),
       );
+
+  /// What the rider pays after any promo (Oriwa funds the discount).
+  int get payable => (fare - discount) < 0 ? 0 : fare - discount;
+  bool get isDelivery => kind == 'delivery';
+  /// A future booking that has not started dispatching yet.
+  bool get isUpcoming => status == TripStatus.requested && scheduledFor != null;
+  /// Happening now (not a future booking, not finished).
+  bool get isLive => status.isActive && !isUpcoming;
 
   double get km => distanceM / 1000.0;
   int get minutes => (durationS / 60).round();
@@ -179,6 +202,87 @@ class Quote {
   int get minutes => (durationS / 60).round();
 }
 
+/// One service row from quote_all(): every product with its upfront price.
+class ServiceQuote {
+  final String product, label;
+  final String? tagline;
+  final bool enabled;
+  final int fare, distanceM, durationS;
+  final double surge;
+  const ServiceQuote({required this.product, required this.label, this.tagline, required this.enabled,
+      required this.fare, required this.distanceM, required this.durationS, required this.surge});
+
+  factory ServiceQuote.fromJson(Map<String, dynamic> j) => ServiceQuote(
+        product: j['product'] as String,
+        label: (j['label'] as String?) ?? (j['product'] as String),
+        tagline: j['tagline'] as String?,
+        enabled: (j['enabled'] as bool?) ?? true,
+        fare: _i(j['fare']), distanceM: _i(j['distance_m']), durationS: _i(j['duration_s']),
+        surge: _d(j['surge'], 1),
+      );
+
+  int get minutes => (durationS / 60).round();
+}
+
+/// Home-screen settings Oriwa Host controls.
+class AppConfig {
+  final String market;
+  final bool deliveriesEnabled, schedulingEnabled;
+  final int deliveryFee;
+  final String? supportPhone;
+  final List<({String product, String label, String? tagline, bool enabled})> services;
+  final List<({String id, String title, String? body})> announcements;
+
+  const AppConfig({required this.market, required this.deliveriesEnabled, required this.schedulingEnabled,
+      required this.deliveryFee, this.supportPhone, required this.services, required this.announcements});
+
+  factory AppConfig.fromJson(Map<String, dynamic> j) => AppConfig(
+        market: (j['market'] as String?) ?? 'Bushenyi–Ishaka',
+        deliveriesEnabled: (j['deliveries_enabled'] as bool?) ?? false,
+        schedulingEnabled: (j['scheduling_enabled'] as bool?) ?? false,
+        deliveryFee: _i(j['delivery_fee']),
+        supportPhone: j['support_phone'] as String?,
+        services: [
+          for (final s in (j['services'] as List? ?? const []))
+            (product: s['product'] as String, label: (s['label'] as String?) ?? s['product'] as String,
+             tagline: s['tagline'] as String?, enabled: (s['enabled'] as bool?) ?? true),
+        ],
+        announcements: [
+          for (final a in (j['announcements'] as List? ?? const []))
+            (id: a['id'] as String, title: a['title'] as String, body: a['body'] as String?),
+        ],
+      );
+
+  bool serviceOn(String product) {
+    for (final s in services) {
+      if (s.product == product) return s.enabled;
+    }
+    return false;
+  }
+}
+
+/// A "Help" request and Oriwa Host's reply.
+class SupportTicket {
+  final String id, subject, body, status;
+  final String? reply;
+  final DateTime? createdAt;
+  const SupportTicket({required this.id, required this.subject, required this.body, required this.status,
+      this.reply, this.createdAt});
+
+  factory SupportTicket.fromRow(Map<String, dynamic> r) => SupportTicket(
+        id: r['id'] as String, subject: r['subject'] as String, body: r['body'] as String,
+        status: (r['status'] as String?) ?? 'open', reply: r['reply'] as String?, createdAt: _t(r['created_at']),
+      );
+}
+
+/// Short local date + time, e.g. "Tue 27 Oct, 07:30".
+String formatWhen(DateTime d) {
+  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${days[d.weekday - 1]} ${d.day} ${months[d.month - 1]}, ${two(d.hour)}:${two(d.minute)}';
+}
+
 /// The four KYC photos Oriwa Host needs before approving a captain.
 enum DocType {
   drivingLicence('driving_licence', 'Driving licence', 'Photo of the front of your driving permit'),
@@ -204,9 +308,11 @@ class OpenTrip {
   final int fare, distanceM, waitingS;
   final int? awayM;
   final String? pickupLabel, dropoffLabel, zone;
+  final String kind;
 
   const OpenTrip({required this.id, required this.product, required this.paymentMethod, required this.fare,
-      required this.distanceM, required this.waitingS, this.awayM, this.pickupLabel, this.dropoffLabel, this.zone});
+      required this.distanceM, required this.waitingS, this.awayM, this.pickupLabel, this.dropoffLabel, this.zone,
+      this.kind = 'ride'});
 
   factory OpenTrip.fromRow(Map<String, dynamic> r) => OpenTrip(
         id: r['id'] as String,
@@ -216,6 +322,7 @@ class OpenTrip {
         awayM: r['away_m'] == null ? null : _i(r['away_m']),
         pickupLabel: r['pickup_label'] as String?, dropoffLabel: r['dropoff_label'] as String?,
         zone: r['zone'] as String?,
+        kind: (r['kind'] as String?) ?? 'ride',
       );
 
   String get awayLabel => awayM == null ? '' : awayM! < 1000 ? '$awayM m away' : '${(awayM! / 1000).toStringAsFixed(1)} km away';

@@ -374,4 +374,119 @@ select t.expect_error($q$select public.request_trip('boda', 0, 0, 'a', 0, 0, 'b'
   'signed-out visitors cannot request trips');
 reset role;
 
+\echo '--- service layer: services on/off (Host)'
+select test_login(:'AD'); set role authenticated;
+select public.admin_set_service('car', false, null, null);
+reset role;
+select test_login(:'R3'); set role authenticated;
+select t.ok((select (x ->> 'enabled')::boolean = false from jsonb_array_elements(
+  public.quote_all(-0.5440, 30.1375, -0.5385, 30.1850)) x where x ->> 'product' = 'car'),
+  'a service Host switches off is listed as unavailable');
+select t.ok((select (x ->> 'fare')::int from jsonb_array_elements(
+  public.quote_all(-0.5440, 30.1375, -0.5385, 30.1850)) x where x ->> 'product' = 'boda') = 7000,
+  'every service shows its upfront price');
+select t.expect_error($q$select public.request_trip('car', -0.5440, 30.1375, 'A', -0.5385, 30.1850, 'B', 'cash')$q$,
+  'currently unavailable', 'riders cannot book a switched-off service');
+select t.expect_error($q$select public.admin_set_service('car', true)$q$, 'admins only', 'riders cannot switch services');
+reset role;
+select test_login(:'AD'); set role authenticated; select public.admin_set_service('car', true, 'Oriwa Car', null); reset role;
+
+\echo '--- service layer: promo codes'
+select test_login(:'AD'); set role authenticated;
+select t.expect_error($q$select public.admin_save_promo('x!', 'percent', 10)$q$, 'letters or numbers', 'promo codes are validated');
+select public.admin_save_promo('ishaka50', 'percent', 50, 'Half price, up to UGX 2,000', 2000);
+reset role;
+select test_login(:'R3'); set role authenticated;
+select t.ok((select count(*) from public.promos) = 0, 'riders cannot list promo codes');
+select t.ok((public.check_promo('Ishaka50', 'boda', 7000) ->> 'discount')::int = 2000, 'percent promo capped at UGX 2,000');
+select t.expect_error($q$select public.check_promo('NOPE', 'boda', 7000)$q$, 'not valid', 'unknown codes are rejected');
+reset role;
+select test_login(:'CF'); set role authenticated; select public.captain_set_status('offline'); reset role;
+select test_login(:'CN'); set role authenticated; select public.captain_set_status('online', -0.5446, 30.1380); reset role;
+select test_login(:'R3'); set role authenticated;
+select (public.request_trip('boda', -0.5440, 30.1375, 'Ishaka Town', -0.5385, 30.1850, 'Bushenyi Town', 'cash',
+        p_promo => 'ishaka50')).id as t7 \gset
+select t.expect_error($q$select public.check_promo('ISHAKA50', 'boda', 7000)$q$, 'already used',
+  'a code cannot be stacked on a second trip');
+reset role;
+select t.ok((select discount = 2000 and fare = 7000 and promo_code = 'ISHAKA50' from public.trips where id = :'t7'),
+  'trip carries fare 7,000 and discount 2,000 (rider pays 5,000)');
+select test_login(:'CN'); set role authenticated;
+select public.accept_trip(:'t7'); select public.advance_trip(:'t7', 'arrived');
+select public.advance_trip(:'t7', 'in_progress'); select public.advance_trip(:'t7', 'completed');
+reset role;
+select t.ok((select wallet from public.captain_private where captain_id = :'cn_id') = 20600,
+  'cash promo: Oriwa credits the discount, captain keeps full earnings (19,400 − 800 + 2,000)');
+select t.ok((select count(*) from public.promo_redemptions where code = 'ISHAKA50') = 1, 'redemption recorded');
+
+\echo '--- service layer: scheduled trips'
+select test_login(:'R4'); set role authenticated;
+select t.expect_error($q$select public.request_trip('boda', -0.5440, 30.1375, 'A', -0.5385, 30.1850, 'B', 'cash',
+  p_scheduled_for => now() + interval '10 minutes')$q$, '20 minutes', 'bookings need at least 20 minutes notice');
+select (public.request_trip('boda', -0.5440, 30.1375, 'Ishaka Town', -0.5385, 30.1850, 'Bushenyi Town', 'momo',
+        p_scheduled_for => now() + interval '1 hour')).id as t8 \gset
+reset role;
+select t.ok((select status = 'requested' and surge = 1.0 and offer_captain_id is null from public.trips where id = :'t8'),
+  'a booking waits without surge and is not offered yet');
+select test_login(:'AD'); set role authenticated;
+select t.ok((public.admin_snapshot() -> 'stats' ->> 'scheduled')::int = 1, 'Host sees upcoming bookings');
+reset role;
+update public.trips set scheduled_for = now() + interval '5 minutes' where id = :'t8';
+select public.expire_offers();
+select t.ok((select status = 'dispatching' and offer_captain_id = :'cn_id' from public.trips where id = :'t8'),
+  'a booking starts dispatching 10 minutes before pickup');
+select test_login(:'R4'); set role authenticated; select public.cancel_trip(:'t8'); reset role;
+
+\echo '--- service layer: deliveries'
+select test_login(:'AD'); set role authenticated; select public.admin_set_options(p_delivery_fee => 1000); reset role;
+select test_login(:'R2'); set role authenticated;
+select t.expect_error($q$select public.request_trip('boda', -0.5440, 30.1375, 'A', -0.5385, 30.1850, 'B', 'cash',
+  p_kind => 'delivery')$q$, 'recipient', 'a delivery needs the recipient''s name and phone');
+select t.expect_error($q$select public.request_trip('car', -0.5440, 30.1375, 'A', -0.5385, 30.1850, 'B', 'cash',
+  p_kind => 'delivery', p_recipient_name => 'Rose', p_recipient_phone => '0771')$q$, 'by boda', 'deliveries go by boda');
+select (public.request_trip('boda', -0.5440, 30.1375, 'Ishaka Town', -0.5385, 30.1850, 'Bushenyi Town', 'cash',
+        p_kind => 'delivery', p_recipient_name => 'Rose', p_recipient_phone => '0771000000',
+        p_parcel_note => 'Small box')).id as t9 \gset
+reset role;
+select t.ok((select kind = 'delivery' and fare = 8000 from public.trips where id = :'t9'), 'delivery priced with Host''s UGX 1,000 fee');
+select test_login(:'R2'); set role authenticated; select public.cancel_trip(:'t9'); reset role;
+select test_login(:'AD'); set role authenticated; select public.admin_set_options(p_deliveries_enabled => false); reset role;
+select test_login(:'R2'); set role authenticated;
+select t.expect_error($q$select public.request_trip('boda', -0.5440, 30.1375, 'A', -0.5385, 30.1850, 'B', 'cash',
+  p_kind => 'delivery', p_recipient_name => 'Rose', p_recipient_phone => '0771')$q$, 'unavailable', 'Host can pause deliveries');
+reset role;
+
+\echo '--- service layer: announcements + support'
+select test_login(:'AD'); set role authenticated;
+select public.admin_save_announcement(null, 'Ishaka launch week', '50% off with ISHAKA50', 'riders');
+reset role;
+select test_login(:'R1'); set role authenticated;
+select t.ok(jsonb_array_length(public.app_config('rides') -> 'announcements') = 1, 'riders see rider banners');
+select (public.submit_ticket('rides', 'Lost item', 'I left my umbrella on the boda')).id as k1 \gset
+reset role;
+select test_login(:'CN'); set role authenticated;
+select t.ok(jsonb_array_length(public.app_config('captain') -> 'announcements') = 0, 'captains do not see rider-only banners');
+select t.ok((select count(*) from public.support_tickets) = 0, 'people only see their own help requests');
+reset role;
+select test_login(:'AD'); set role authenticated;
+select public.admin_reply_ticket(:'k1', 'Your captain has it — collect at Ishaka Stage.');
+reset role;
+select test_login(:'R1'); set role authenticated;
+select t.ok((select status = 'answered' and reply is not null from public.support_tickets where id = :'k1'), 'rider sees Host''s reply');
+reset role;
+
+\echo '--- service layer: suspending a rider'
+select test_login(:'R4'); set role authenticated;
+select (public.request_trip('boda', -0.5440, 30.1375, 'Ishaka Town', -0.5385, 30.1850, 'Bushenyi Town', 'cash',
+        p_scheduled_for => now() + interval '2 hours')).id as t10 \gset
+reset role;
+select test_login(:'AD'); set role authenticated;
+select public.admin_set_rider_blocked((select id from public.riders where user_id = :'R4'), true, 'Repeated no-shows');
+reset role;
+select t.ok((select status from public.trips where id = :'t10') = 'cancelled', 'a suspended rider''s bookings are cancelled');
+select test_login(:'R4'); set role authenticated;
+select t.expect_error($q$select public.request_trip('boda', -0.5440, 30.1375, 'A', -0.5385, 30.1850, 'B', 'cash')$q$,
+  'suspended', 'a suspended rider cannot request trips');
+reset role;
+
 \echo 'PASS: all Oriwa Supabase database checks'
