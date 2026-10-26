@@ -2,9 +2,13 @@
 
 A ride-hailing platform (boda + car) for Uganda, **launching in Bushenyi–Ishaka**.
 
-- **Oriwa Rides** — passengers: request a ride, live fare, pay cash, MTN MoMo or Airtel Money, track the captain, rate.
+- **Oriwa Rides** — passengers: services home with banners, Pickup / Where-to search, upfront price for every
+  service, cash / MTN MoMo / Airtel Money, promo codes, scheduled trips, parcel delivery, live tracking, Activity
+  history, Help & Support.
 - **Oriwa Captain** — drivers: KYC sign-up, daily safety check, go online, upload licence, ID and vehicle photos, daily safety check, go online, take offers or pick open requests, wallet float and earnings.
-- **Oriwa Host** — admin: live operations, rates and surge, captain verification, float, trip control.
+- **Oriwa Host** — admin: live operations, rates and surge, captain verification, float, trip control — plus the
+  service layer: switch services on/off, parcel delivery and scheduling, promo codes, banners, help requests,
+  rider suspension.
 
 The backend runs on **Supabase** (Postgres, Auth, Realtime, Edge Functions) —
 see **[SUPABASE.md](SUPABASE.md)**. Everything here is original Oriwa code.
@@ -18,10 +22,11 @@ oriwa/
 │   ├── functions/
 │   │   ├── momo-collect/          # start MTN / Airtel payments (top-ups, fares)
 │   │   └── payment-webhook/       # Flutterwave confirmation → wallet / trip paid
-│   ├── tests/                     # local Supabase stand-in + 84-check smoke test
+│   ├── tests/                     # local Supabase stand-in + 110-check smoke test
 │   └── config.toml
 ├── oriwa-mobile/                  # Flutter apps (Android + iOS)
-│   ├── packages/oriwa_core/       # Supabase client, models, sign-in, GPS
+│   ├── packages/oriwa_core/       # Supabase client, models, sign-in, logo, Help page, GPS
+│   ├── branding/                  # Oriwa logo (SVG) + launcher icons for each app
 │   ├── apps/oriwa_rides/          # passenger app
 │   ├── apps/oriwa_captain/        # driver app
 │   ├── apps/oriwa_host/           # admin app
@@ -53,6 +58,11 @@ oriwa/
 
 Trip states: `requested → dispatching → accepted → arrived → in_progress → completed`
 (+ `cancelled`, `no_captains`).
+
+## The Oriwa logo
+A location pin calling out on both sides — *"Oriwa? — where are you?"*. One mark, three colourways:
+green + amber for **Rides**, amber + green for **Captain**, night green + mint for **Host**. Source SVGs and
+Android launcher icons are in `oriwa-mobile/branding/`; CI installs them into each APK.
 
 ## Getting started
 

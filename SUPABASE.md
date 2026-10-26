@@ -9,10 +9,10 @@ Realtime pushes live updates to the apps, and Edge Functions handle mobile money
 |---|---|
 | Project | `gwjjqlltsbmsoyxjanvb` (organization **Oriwa**, region eu-west-1) |
 | API URL | `https://gwjjqlltsbmsoyxjanvb.supabase.co` |
-| Database | 11 tables, row-level security on all of them, 21 app functions, 6 migrations |
+| Database | 15 tables, row-level security on all of them, 35 app functions, 7 migrations |
 | Storage | private bucket `captain-docs` (captain photos; 5 MB, JPEG/PNG/WebP) |
 | Realtime | `trips`, `captains`, `captain_private` |
-| Cron | `oriwa-expire-offers` every 5 s (rotates 12-second offers, re-offers open requests) |
+| Cron | `oriwa-expire-offers` every 5 s (starts due bookings, rotates 12-second offers, re-offers open requests) |
 | Edge Functions | `momo-collect` (signed-in users) · `payment-webhook` (Flutterwave, hash-checked) |
 
 ```
@@ -81,7 +81,7 @@ The apps already point at this project, so nothing needs configuring: run the
 **Build Oriwa APKs** workflow (see `INSTALL-APKS.md`).
 
 ### 6. Optional: deploy database changes from GitHub
-`.github/workflows/supabase.yml` tests every change to `supabase/` (84 checks) and,
+`.github/workflows/supabase.yml` tests every change to `supabase/` (110 checks) and,
 on `main`, deploys it — once you add repository secrets `SUPABASE_ACCESS_TOKEN`
 and `SUPABASE_DB_PASSWORD` and the variable `SUPABASE_PROJECT_REF` =
 `gwjjqlltsbmsoyxjanvb`. The migration files are named to match the versions already
@@ -102,6 +102,13 @@ applied, so the first deploy only applies new changes.
 | Commission | 12%, rounded to UGX 100 | `settings.commission` |
 | Settlement | cash → commission off the float; cashless → float + fare − commission | `advance_trip` |
 | Going online | KYC approved + today's safety check + location | `captain_set_status` |
+| Services | Host switches boda / car on or off; riders see "Currently unavailable" | `rates.enabled`, `admin_set_service` |
+| Parcel delivery | by boda, recipient name + phone required, optional Host delivery fee | `request_trip(p_kind => 'delivery')` |
+| Scheduled trips | 20 min – 7 days ahead, no surge, max 3 per rider; dispatch starts 10 min before pickup | `scheduled_for`, cron |
+| Promo codes | % or UGX off, optional cap / service / total uses / per-rider limit / expiry; Oriwa funds the discount (cash: credited to the captain's float) | `promos`, `check_promo`, `advance_trip` |
+| Banners | Host messages for riders, captains or both | `announcements`, `app_config` |
+| Help requests | from Rides and Captain; Host replies in-app | `support_tickets`, `submit_ticket`, `admin_reply_ticket` |
+| Rider suspension | blocks new requests and cancels upcoming bookings | `admin_set_rider_blocked` |
 
 ## Testing the database yourself
 
@@ -115,7 +122,7 @@ for f in $(ls supabase/migrations/*.sql | grep -v _oriwa_cron.sql); do psql -d o
 psql -v ON_ERROR_STOP=1 -d oriwa -f supabase/tests/smoke.sql
 ```
 
-It plays out riders, captains and an admin and checks 84 rules: documents, waiting-longest matching, the open board, the cash
+It plays out riders, captains and an admin and checks 110 rules: documents, waiting-longest matching, the open board, services, promos, bookings, deliveries, support, the cash
 threshold, surge, settlement, offer expiry, privacy, admin-only actions and payment
 idempotency.
 
