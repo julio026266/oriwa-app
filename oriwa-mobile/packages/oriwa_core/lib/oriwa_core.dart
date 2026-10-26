@@ -1,5 +1,9 @@
-/// Oriwa shared core: domain models and the Host client used by both apps.
+/// Oriwa shared core: Supabase config, domain models, the API client,
+/// the sign-in gate and GPS helpers used by all three apps.
 library oriwa_core;
 
+export 'src/config.dart';
 export 'src/models.dart';
-export 'src/oriwa_client.dart';
+export 'src/oriwa_api.dart';
+export 'src/auth_gate.dart';
+export 'src/location.dart';

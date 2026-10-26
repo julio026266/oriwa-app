@@ -1,0 +1,13 @@
+# Supabase CLI configuration for Oriwa.
+# Live project ref: gwjjqlltsbmsoyxjanvb  (supabase link --project-ref gwjjqlltsbmsoyxjanvb)
+project_id = "oriwa"
+
+[api]
+schemas = ["public"]
+
+[functions.momo-collect]
+verify_jwt = true
+
+# Called by Flutterwave; authenticated by the verif-hash header instead of a JWT.
+[functions.payment-webhook]
+verify_jwt = false

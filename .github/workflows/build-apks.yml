@@ -1,20 +1,15 @@
 name: Build Oriwa APKs
 
-# Builds installable Android APKs for all three Oriwa apps on GitHub's runners
-# (which have the Flutter + Android toolchain). Download them from the run's
-# "Artifacts", or from the Release created on a tag push.
+# Builds installable Android APKs for Oriwa Rides, Oriwa Captain and Oriwa Host
+# against the Supabase backend. Download them from the run's "Artifacts", or
+# from the Release created when you push a tag like v0.2.0.
 #
-# Set your backend URL once: Actions → Run workflow → host_url, e.g.
-#   http://192.168.1.50:4000   (your computer's LAN IP, phone on same Wi-Fi)
-#   https://api.oriwa.example  (a deployed Oriwa Host)
+# The apps already default to the live Oriwa Supabase project. To point a build
+# at a different project, set repository variables SUPABASE_URL and
+# SUPABASE_ANON_KEY (Settings → Secrets and variables → Actions → Variables).
 
 on:
   workflow_dispatch:
-    inputs:
-      host_url:
-        description: "Oriwa Host base URL the apps connect to"
-        required: true
-        default: "http://10.0.2.2:4000"
   push:
     tags: ["v*"]
 
@@ -48,12 +43,11 @@ jobs:
         working-directory: oriwa-mobile/apps/${{ matrix.app }}
         run: flutter create --org app.oriwa --platforms=android --project-name ${{ matrix.app }} .
 
-      - name: Configure manifest (internet + cleartext + app name)
+      - name: Configure manifest (internet, location, app name)
         working-directory: oriwa-mobile/apps/${{ matrix.app }}
         run: |
           M=android/app/src/main/AndroidManifest.xml
-          sed -i 's#<application#<application android:usesCleartextTraffic="true"#' "$M"
-          sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' "$M"
+          sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>\n    <application#' "$M"
           sed -i 's#android:label="[^"]*"#android:label="${{ matrix.label }}"#' "$M"
 
       - name: Resolve dependencies
@@ -62,7 +56,14 @@ jobs:
 
       - name: Build release APK
         working-directory: oriwa-mobile/apps/${{ matrix.app }}
-        run: flutter build apk --release --dart-define=ORIWA_HOST=${{ github.event.inputs.host_url || 'http://10.0.2.2:4000' }}
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+        run: |
+          DEFINES=""
+          if [ -n "$SUPABASE_URL" ]; then DEFINES="$DEFINES --dart-define=SUPABASE_URL=$SUPABASE_URL"; fi
+          if [ -n "$SUPABASE_ANON_KEY" ]; then DEFINES="$DEFINES --dart-define=SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"; fi
+          flutter build apk --release $DEFINES
 
       - name: Rename APK
         working-directory: oriwa-mobile/apps/${{ matrix.app }}
