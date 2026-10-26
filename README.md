@@ -3,7 +3,7 @@
 A ride-hailing platform (boda + car) for Uganda, **launching in Bushenyi–Ishaka**.
 
 - **Oriwa Rides** — passengers: request a ride, live fare, pay cash, MTN MoMo or Airtel Money, track the captain, rate.
-- **Oriwa Captain** — drivers: KYC sign-up, daily safety check, go online, accept nearby trips, wallet float and earnings.
+- **Oriwa Captain** — drivers: KYC sign-up, daily safety check, go online, upload licence, ID and vehicle photos, daily safety check, go online, take offers or pick open requests, wallet float and earnings.
 - **Oriwa Host** — admin: live operations, rates and surge, captain verification, float, trip control.
 
 The backend runs on **Supabase** (Postgres, Auth, Realtime, Edge Functions) —
@@ -18,7 +18,7 @@ oriwa/
 │   ├── functions/
 │   │   ├── momo-collect/          # start MTN / Airtel payments (top-ups, fares)
 │   │   └── payment-webhook/       # Flutterwave confirmation → wallet / trip paid
-│   ├── tests/                     # local Supabase stand-in + 59-check smoke test
+│   ├── tests/                     # local Supabase stand-in + 84-check smoke test
 │   └── config.toml
 ├── oriwa-mobile/                  # Flutter apps (Android + iOS)
 │   ├── packages/oriwa_core/       # Supabase client, models, sign-in, GPS

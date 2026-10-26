@@ -115,7 +115,7 @@ for f in $(ls supabase/migrations/*.sql | grep -v _oriwa_cron.sql); do psql -d o
 psql -v ON_ERROR_STOP=1 -d oriwa -f supabase/tests/smoke.sql
 ```
 
-It plays out riders, captains and an admin and checks 59 rules: matching, the cash
+It plays out riders, captains and an admin and checks 84 rules: documents, waiting-longest matching, the open board, the cash
 threshold, surge, settlement, offer expiry, privacy, admin-only actions and payment
 idempotency.
 
