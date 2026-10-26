@@ -1,0 +1,81 @@
+name: Build Oriwa APKs
+
+# Builds installable Android APKs for Oriwa Rides, Oriwa Captain and Oriwa Host
+# against the Supabase backend. Download them from the run's "Artifacts", or
+# from the Release created when you push a tag like v0.2.0.
+#
+# The apps already default to the live Oriwa Supabase project. To point a build
+# at a different project, set repository variables SUPABASE_URL and
+# SUPABASE_ANON_KEY (Settings → Secrets and variables → Actions → Variables).
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: oriwa_rides
+            label: "Oriwa Rides"
+          - app: oriwa_captain
+            label: "Oriwa Captain"
+          - app: oriwa_host
+            label: "Oriwa Host"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Android platform files
+        working-directory: oriwa-mobile/apps/${{ matrix.app }}
+        run: flutter create --org app.oriwa --platforms=android --project-name ${{ matrix.app }} .
+
+      - name: Configure manifest (internet, location, app name)
+        working-directory: oriwa-mobile/apps/${{ matrix.app }}
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>\n    <application#' "$M"
+          sed -i 's#android:label="[^"]*"#android:label="${{ matrix.label }}"#' "$M"
+
+      - name: Resolve dependencies
+        working-directory: oriwa-mobile/apps/${{ matrix.app }}
+        run: flutter pub get
+
+      - name: Build release APK
+        working-directory: oriwa-mobile/apps/${{ matrix.app }}
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+        run: |
+          DEFINES=""
+          if [ -n "$SUPABASE_URL" ]; then DEFINES="$DEFINES --dart-define=SUPABASE_URL=$SUPABASE_URL"; fi
+          if [ -n "$SUPABASE_ANON_KEY" ]; then DEFINES="$DEFINES --dart-define=SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"; fi
+          flutter build apk --release $DEFINES
+
+      - name: Rename APK
+        working-directory: oriwa-mobile/apps/${{ matrix.app }}
+        run: cp build/app/outputs/flutter-apk/app-release.apk ${{ matrix.app }}.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.app }}-apk
+          path: oriwa-mobile/apps/${{ matrix.app }}/${{ matrix.app }}.apk
+
+      - name: Attach to Release (tag pushes only)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: oriwa-mobile/apps/${{ matrix.app }}/${{ matrix.app }}.apk

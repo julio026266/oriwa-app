@@ -1,0 +1,70 @@
+name: Supabase (test + deploy)
+
+# 1) Every push/PR: runs the database smoke test (59 checks) on a throwaway Postgres.
+# 2) Pushes to main that touch supabase/: deploys new migrations and Edge Functions
+#    to the live project — only if these repository secrets exist:
+#      SUPABASE_ACCESS_TOKEN  (supabase.com → Account → Access Tokens)
+#      SUPABASE_DB_PASSWORD   (project → Settings → Database)
+#    and the repository variable SUPABASE_PROJECT_REF (gwjjqlltsbmsoyxjanvb).
+
+on:
+  push:
+    paths: ["supabase/**", ".github/workflows/supabase.yml"]
+  pull_request:
+    paths: ["supabase/**"]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply migrations to a test database
+        run: |
+          psql -v ON_ERROR_STOP=1 -c "create database oriwa;"
+          psql -v ON_ERROR_STOP=1 -d oriwa -f supabase/tests/local_shim.sql
+          for f in $(ls supabase/migrations/*.sql | grep -v _oriwa_cron.sql); do
+            echo "applying $f"; psql -v ON_ERROR_STOP=1 -q -d oriwa -f "$f"
+          done
+      - name: Run database smoke test
+        run: psql -v ON_ERROR_STOP=1 -d oriwa -f supabase/tests/smoke.sql > /dev/null
+
+  deploy:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip when deploy secrets are not set
+        id: gate
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ] || [ -z "$SUPABASE_DB_PASSWORD" ] || [ -z "$PROJECT_REF" ]; then
+            echo "Deploy secrets not configured; skipping deploy."; echo "run=false" >> "$GITHUB_OUTPUT"
+          else echo "run=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: supabase/setup-cli@v1
+        if: steps.gate.outputs.run == 'true'
+        with:
+          version: latest
+      - name: Push migrations and deploy Edge Functions
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          supabase link --project-ref "$PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
+          supabase db push --password "$SUPABASE_DB_PASSWORD"
+          supabase functions deploy momo-collect --project-ref "$PROJECT_REF"
+          supabase functions deploy payment-webhook --no-verify-jwt --project-ref "$PROJECT_REF"

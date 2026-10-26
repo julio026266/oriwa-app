@@ -1,0 +1,118 @@
+# Oriwa on Supabase
+
+Oriwa's backend runs on Supabase: Postgres holds the data and the dispatch rules,
+Realtime pushes live updates to the apps, and Edge Functions handle mobile money.
+
+## What is live
+
+| | |
+|---|---|
+| Project | `gwjjqlltsbmsoyxjanvb` (organization **Oriwa**, region eu-west-1) |
+| API URL | `https://gwjjqlltsbmsoyxjanvb.supabase.co` |
+| Database | 10 tables, row-level security on all of them, 18 app functions, 5 migrations |
+| Realtime | `trips`, `captains`, `captain_private` |
+| Cron | `oriwa-expire-offers` every 5 s (rotates 12-second offers) |
+| Edge Functions | `momo-collect` (signed-in users) · `payment-webhook` (Flutterwave, hash-checked) |
+
+```
+ Oriwa Rides ─┐                         ┌───────────── Supabase ─────────────┐
+ Oriwa Captain┼── sign in (Auth) ──────▶│ Postgres: tables + RLS              │
+ Oriwa Host ──┘── call functions (RPC) ▶│   request_trip · accept_trip · …     │
+        ▲                                │   nearest-captain matching, surge,   │
+        └──── live updates (Realtime) ───│   wallet settlement, admin tools     │
+                                         │ Cron: offer expiry every 5 s         │
+ MTN / Airtel ◀── Flutterwave ◀──────────│ Edge Functions: momo-collect,        │
+              ──▶ payment-webhook ──────▶│   payment-webhook → apply_payment()  │
+                                         └──────────────────────────────────────┘
+```
+
+The apps can only **read** rows they are entitled to. Every **write** (requesting,
+accepting, completing, rating, changing rates) goes through a database function that
+checks who is calling — so the Host's rules can't be bypassed from a phone.
+
+## One-time setup (owner)
+
+### 1. Sign-in emails
+Supabase → **Authentication → Sign In / Providers → Email**.
+- "Confirm email" is on by default: new users must click the link in their inbox
+  before signing in. For quick testing you can switch it off; switch it back on
+  before launch.
+- **Authentication → URL Configuration → Site URL**: set this to your website (or
+  `https://oriwa.app` once you have one). The link still confirms the account even if
+  the page it lands on doesn't load.
+
+### 2. Make yourself the Host admin
+Install **Oriwa Host**, create an account, then in Supabase → **SQL Editor** run:
+
+```sql
+insert into public.admins (user_id)
+select id from auth.users where email = 'you@example.com';
+```
+
+Pull down to refresh in Oriwa Host — the dashboard opens.
+
+### 3. Onboard captains
+Captains register in **Oriwa Captain** (NIN, permit class, stage, plate, helmet ID, two
+emergency contacts). They show as **Awaiting KYC** in Oriwa Host → Captains. Check
+their documents, tap **Approve**, then **Add float** (e.g. UGX 5,000 paid in cash at
+the office) so they can take cash rides. Captains must pass the daily safety check
+before they can go online — the database enforces it.
+
+### 4. Mobile money (when you have a Flutterwave account)
+Until this is set up, MoMo/Airtel buttons show "Mobile money is not switched on yet"
+and the Host adds float manually.
+
+1. Flutterwave dashboard → Settings → API keys → copy the **Secret key**.
+2. Flutterwave → Settings → Webhooks: URL
+   `https://gwjjqlltsbmsoyxjanvb.supabase.co/functions/v1/payment-webhook`,
+   and choose a **Secret hash**.
+3. Supabase → **Edge Functions → Secrets**: add `FLW_SECRET_KEY` and `FLW_WEBHOOK_HASH`.
+
+For a dry run without real money, add the secret `PAYMENTS_MODE=simulate`: every
+top-up and fare payment confirms instantly. **Delete it before launch** — while it is
+set, anyone can add float for free.
+
+### 5. Build the apps
+The apps already point at this project, so nothing needs configuring: run the
+**Build Oriwa APKs** workflow (see `INSTALL-APKS.md`).
+
+### 6. Optional: deploy database changes from GitHub
+`.github/workflows/supabase.yml` tests every change to `supabase/` (59 checks) and,
+on `main`, deploys it — once you add repository secrets `SUPABASE_ACCESS_TOKEN`
+and `SUPABASE_DB_PASSWORD` and the variable `SUPABASE_PROJECT_REF` =
+`gwjjqlltsbmsoyxjanvb`. The migration files are named to match the versions already
+applied, so the first deploy only applies new changes.
+
+## The rules in the database
+
+| Rule | Value | Where |
+|---|---|---|
+| Boda fare | base 1,500 + 600/km + 80/min, minimum 2,000 | `rates` (Host can edit) |
+| Car fare | base 3,000 + 1,200/km + 150/min, minimum 4,000 | `rates` |
+| Surge | `1 + 0.5 × max(0, open ÷ available − 1)`, capped at 2×; Host can force it | `internal.compute_surge` |
+| Matching | nearest online captain of that product within 4 km, one at a time | `internal.build_queue` |
+| Offer window | 12 seconds, then the next captain | `internal.offer_next`, cron |
+| Cash rides | only captains with float ≥ UGX 5,000 | `settings.wallet_min_cash` |
+| Commission | 12%, rounded to UGX 100 | `settings.commission` |
+| Settlement | cash → commission off the float; cashless → float + fare − commission | `advance_trip` |
+| Going online | KYC approved + today's safety check + location | `captain_set_status` |
+
+## Testing the database yourself
+
+Any PostgreSQL 16+ works (`supabase/tests/local_shim.sql` stands in for Supabase's
+auth layer):
+
+```bash
+createdb oriwa
+psql -d oriwa -f supabase/tests/local_shim.sql
+for f in $(ls supabase/migrations/*.sql | grep -v _oriwa_cron.sql); do psql -d oriwa -f "$f"; done
+psql -v ON_ERROR_STOP=1 -d oriwa -f supabase/tests/smoke.sql
+```
+
+It plays out riders, captains and an admin and checks 59 rules: matching, the cash
+threshold, surge, settlement, offer expiry, privacy, admin-only actions and payment
+idempotency.
+
+## About `oriwa-host/`
+The Node.js server from earlier is kept as a reference engine and for offline
+experiments. The apps no longer use it — Supabase is the production backend.

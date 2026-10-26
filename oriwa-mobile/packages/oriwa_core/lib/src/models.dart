@@ -1,0 +1,193 @@
+/// Domain models — mirror the rows of the Oriwa Supabase database.
+
+double _d(dynamic v, [double fallback = 0]) => v == null ? fallback : (v as num).toDouble();
+int _i(dynamic v, [int fallback = 0]) => v == null ? fallback : (v as num).toInt();
+DateTime? _t(dynamic v) => v == null ? null : DateTime.parse(v as String).toLocal();
+
+/// Trip lifecycle, identical to the database enum `trip_status`.
+enum TripStatus {
+  requested, dispatching, accepted, arrived, inProgress, completed, cancelled, noCaptains, unknown;
+
+  static TripStatus parse(String? s) => switch (s) {
+        'requested' => requested,
+        'dispatching' => dispatching,
+        'accepted' => accepted,
+        'arrived' => arrived,
+        'in_progress' => inProgress,
+        'completed' => completed,
+        'cancelled' => cancelled,
+        'no_captains' => noCaptains,
+        _ => unknown,
+      };
+
+  String get wire => switch (this) {
+        inProgress => 'in_progress',
+        noCaptains => 'no_captains',
+        _ => name,
+      };
+
+  bool get isActive => this == requested || this == dispatching || this == accepted || this == arrived || this == inProgress;
+  bool get isOver => this == completed || this == cancelled || this == noCaptains;
+
+  String get label => switch (this) {
+        requested || dispatching => 'Finding you a captain',
+        accepted => 'Captain on the way',
+        arrived => 'Captain has arrived',
+        inProgress => 'On trip',
+        completed => 'Trip complete',
+        cancelled => 'Trip cancelled',
+        noCaptains => 'No captains nearby',
+        unknown => '—',
+      };
+}
+
+/// Hybrid payment options (database enum `payment_method`).
+enum PaymentMethod {
+  cash, momo, airtel, wallet;
+
+  static PaymentMethod parse(String? s) =>
+      PaymentMethod.values.firstWhere((p) => p.name == s, orElse: () => PaymentMethod.cash);
+
+  String get label => switch (this) {
+        cash => 'Cash',
+        momo => 'MTN MoMo',
+        airtel => 'Airtel Money',
+        wallet => 'Oriwa Wallet',
+      };
+
+  bool get isMobileMoney => this == momo || this == airtel;
+  String get network => this == airtel ? 'AIRTEL' : 'MTN';
+}
+
+class Trip {
+  final String id;
+  final String product; // 'boda' | 'car'
+  final TripStatus status;
+  final PaymentMethod paymentMethod;
+  final String paymentStatus; // unpaid | pending | paid
+  final double surge;
+  final String? zone;
+  final double pickupLat, pickupLng, dropoffLat, dropoffLng;
+  final String? pickupLabel, dropoffLabel;
+  final int distanceM, durationS, fare, commission;
+  final String riderName;
+  final String? captainId;
+  final String? offerCaptainId;
+  final DateTime? offerExpiresAt;
+  final int? riderRating;
+
+  const Trip({
+    required this.id, required this.product, required this.status, required this.paymentMethod,
+    required this.paymentStatus, required this.surge, this.zone,
+    required this.pickupLat, required this.pickupLng, required this.dropoffLat, required this.dropoffLng,
+    this.pickupLabel, this.dropoffLabel,
+    required this.distanceM, required this.durationS, required this.fare, required this.commission,
+    required this.riderName, this.captainId, this.offerCaptainId, this.offerExpiresAt, this.riderRating,
+  });
+
+  factory Trip.fromRow(Map<String, dynamic> r) => Trip(
+        id: r['id'] as String,
+        product: r['product'] as String,
+        status: TripStatus.parse(r['status'] as String?),
+        paymentMethod: PaymentMethod.parse(r['payment_method'] as String?),
+        paymentStatus: (r['payment_status'] as String?) ?? 'unpaid',
+        surge: _d(r['surge'], 1),
+        zone: r['zone'] as String?,
+        pickupLat: _d(r['pickup_lat']), pickupLng: _d(r['pickup_lng']),
+        dropoffLat: _d(r['dropoff_lat']), dropoffLng: _d(r['dropoff_lng']),
+        pickupLabel: r['pickup_label'] as String?, dropoffLabel: r['dropoff_label'] as String?,
+        distanceM: _i(r['distance_m']), durationS: _i(r['duration_s']),
+        fare: _i(r['fare']), commission: _i(r['commission']),
+        riderName: (r['rider_name'] as String?) ?? 'Rider',
+        captainId: r['captain_id'] as String?,
+        offerCaptainId: r['offer_captain_id'] as String?,
+        offerExpiresAt: _t(r['offer_expires_at']),
+        riderRating: r['rider_rating'] == null ? null : _i(r['rider_rating']),
+      );
+
+  double get km => distanceM / 1000.0;
+  int get minutes => (durationS / 60).round();
+  bool get isPaid => paymentStatus == 'paid';
+}
+
+class CaptainProfile {
+  final String id;
+  final String name;
+  final String product;
+  final String? plate, helmet;
+  final String kyc;    // pending | approved | rejected
+  final String status; // offline | online | on_trip
+  final double? lat, lng;
+  final double rating;
+
+  const CaptainProfile({
+    required this.id, required this.name, required this.product, this.plate, this.helmet,
+    required this.kyc, required this.status, this.lat, this.lng, required this.rating,
+  });
+
+  factory CaptainProfile.fromRow(Map<String, dynamic> r) => CaptainProfile(
+        id: r['id'] as String,
+        name: r['name'] as String,
+        product: r['product'] as String,
+        plate: r['plate'] as String?,
+        helmet: r['helmet'] as String?,
+        kyc: (r['kyc'] as String?) ?? 'pending',
+        status: (r['status'] as String?) ?? 'offline',
+        lat: r['lat'] == null ? null : _d(r['lat']),
+        lng: r['lng'] == null ? null : _d(r['lng']),
+        rating: _d(r['rating'], 5),
+      );
+
+  bool get approved => kyc == 'approved';
+  bool get online => status == 'online';
+  bool get onTrip => status == 'on_trip';
+}
+
+class CaptainPrivate {
+  final int wallet;
+  final String? phone;
+  final DateTime? safetyCheckedAt;
+  const CaptainPrivate({required this.wallet, this.phone, this.safetyCheckedAt});
+
+  factory CaptainPrivate.fromRow(Map<String, dynamic> r) => CaptainPrivate(
+        wallet: _i(r['wallet']),
+        phone: r['phone'] as String?,
+        safetyCheckedAt: _t(r['safety_checked_at']),
+      );
+
+  /// The database checks this against the Africa/Kampala calendar day.
+  bool get safetyDoneToday {
+    final s = safetyCheckedAt;
+    if (s == null) return false;
+    final now = DateTime.now().toUtc().add(const Duration(hours: 3));
+    final day = s.toUtc().add(const Duration(hours: 3));
+    return now.year == day.year && now.month == day.month && now.day == day.day;
+  }
+}
+
+class Quote {
+  final int fare, distanceM, durationS;
+  final double surge;
+  final String zone;
+  const Quote({required this.fare, required this.distanceM, required this.durationS, required this.surge, required this.zone});
+
+  factory Quote.fromJson(Map<String, dynamic> j) => Quote(
+        fare: _i(j['fare']), distanceM: _i(j['distance_m']), durationS: _i(j['duration_s']),
+        surge: _d(j['surge'], 1), zone: (j['zone'] as String?) ?? 'corridor',
+      );
+
+  int get minutes => (durationS / 60).round();
+}
+
+/// Minimum float a captain needs to accept cash rides (matches settings.wallet_min_cash).
+const kWalletMinCash = 5000;
+
+String formatUgx(num amount) {
+  final s = amount.round().abs().toString();
+  final buf = StringBuffer();
+  for (var i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) buf.write(',');
+    buf.write(s[i]);
+  }
+  return '${amount < 0 ? '-' : ''}UGX $buf';
+}

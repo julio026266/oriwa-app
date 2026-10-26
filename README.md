@@ -1,2 +1,65 @@
-# oriwa-app
-host and main apps
+# Oriwa — "Oriwa?" (where are you?)
+
+A ride-hailing platform (boda + car) for Uganda, **launching in Bushenyi–Ishaka**.
+
+- **Oriwa Rides** — passengers: request a ride, live fare, pay cash, MTN MoMo or Airtel Money, track the captain, rate.
+- **Oriwa Captain** — drivers: KYC sign-up, daily safety check, go online, accept nearby trips, wallet float and earnings.
+- **Oriwa Host** — admin: live operations, rates and surge, captain verification, float, trip control.
+
+The backend runs on **Supabase** (Postgres, Auth, Realtime, Edge Functions) —
+see **[SUPABASE.md](SUPABASE.md)**. Everything here is original Oriwa code.
+
+## Repository layout
+
+```
+oriwa/
+├── supabase/                      # the live backend
+│   ├── migrations/                # schema + RLS, dispatch functions, launch config, cron
+│   ├── functions/
+│   │   ├── momo-collect/          # start MTN / Airtel payments (top-ups, fares)
+│   │   └── payment-webhook/       # Flutterwave confirmation → wallet / trip paid
+│   ├── tests/                     # local Supabase stand-in + 59-check smoke test
+│   └── config.toml
+├── oriwa-mobile/                  # Flutter apps (Android + iOS)
+│   ├── packages/oriwa_core/       # Supabase client, models, sign-in, GPS
+│   ├── apps/oriwa_rides/          # passenger app
+│   ├── apps/oriwa_captain/        # driver app
+│   ├── apps/oriwa_host/           # admin app
+│   └── build_apks.sh
+├── .github/workflows/
+│   ├── build-apks.yml             # builds the 3 APKs
+│   └── supabase.yml               # tests the database, deploys supabase/ on main
+├── demo/                          # interactive prototype + the two walkthroughs
+├── oriwa-host/                    # earlier Node.js engine (reference only)
+├── SUPABASE.md                    # backend setup + rules
+└── INSTALL-APKS.md                # build and install the apps
+```
+
+## How a trip works
+
+1. A rider requests a ride. The database prices it (rates × surge), then builds a
+   queue of the nearest eligible captains within 4 km. Cash trips skip captains whose
+   float is under UGX 5,000.
+2. The nearest captain gets a 12-second offer through Realtime. If they decline or
+   don't answer, it moves to the next captain (a cron job checks every 5 seconds).
+3. The captain accepts, arrives, starts and completes the trip. The rider follows them
+   live on the map.
+4. On completion, 12% commission settles automatically: cash trips take it from the
+   captain's float, cashless trips credit the captain the fare minus commission.
+
+Trip states: `requested → dispatching → accepted → arrived → in_progress → completed`
+(+ `cancelled`, `no_captains`).
+
+## Getting started
+
+1. **Backend** — already deployed. Finish the one-time steps in [SUPABASE.md](SUPABASE.md):
+   email settings, make yourself the Host admin, and add mobile money when ready.
+2. **Apps** — run the **Build Oriwa APKs** workflow, or `oriwa-mobile/build_apks.sh`
+   locally. See [INSTALL-APKS.md](INSTALL-APKS.md).
+3. **Database tests** — `supabase/tests/smoke.sql` (instructions in SUPABASE.md); runs
+   automatically on every change to `supabase/`.
+
+## Roadmap
+Phone-number sign-in (Africa's Talking SMS hook) · captain payouts to MoMo ·
+PostGIS + real road routing for larger towns · SOS button and trip sharing ·
+expansion to Mbarara and Kasese · package delivery and scheduled rides.

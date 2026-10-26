@@ -1,0 +1,331 @@
+<title>Oriwa on GitHub</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: a title bar + transport controls, a "browser/terminal" stage that
+   switches between a shell and GitHub-like pages, and a caption strip. */
+:root{
+  --bg:#e7ebe6; --panel:#ffffff; --panel-2:#f3f5f1; --ink:#182029; --ink-2:#596270; --line:#e2e6ec;
+  --brand:#0e4d3a; --accent:#f5a623; --blue:#1f6feb; --green:#2ea043; --amber:#d29922;
+  --term-bg:#0d1117; --term-fg:#c9d1d9; --term-pr:#56d364; --term-dl:#79c0ff; --term-out:#8b949e;
+  --chrome:#f6f8fa; --shadow:0 12px 34px rgba(20,30,45,.16),0 2px 8px rgba(20,30,45,.08);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0a0f0c; --panel:#0d1117; --panel-2:#161b22; --ink:#e6edf3; --ink-2:#8b949e; --line:#30363d;
+  --brand:#2ea884; --accent:#f6b23d; --blue:#58a6ff; --green:#3fb950; --amber:#d29922;
+  --chrome:#161b22; --shadow:0 14px 40px rgba(0,0,0,.6); color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --bg:#0a0f0c; --panel:#0d1117; --panel-2:#161b22; --ink:#e6edf3; --ink-2:#8b949e; --line:#30363d;
+  --brand:#2ea884; --accent:#f6b23d; --blue:#58a6ff; --green:#3fb950; --amber:#d29922;
+  --chrome:#161b22; --shadow:0 14px 40px rgba(0,0,0,.6); color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Plus Jakarta Sans",system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  display:flex;justify-content:center;align-items:center;-webkit-font-smoothing:antialiased}
+.wrap{position:relative;width:100%;max-width:600px;height:min(100%,900px);display:flex;flex-direction:column;
+  background:var(--panel);box-shadow:var(--shadow);overflow:hidden}
+@media(min-width:620px){ .wrap{border-radius:20px;height:min(100% - 24px,880px)} body{padding:12px} }
+
+.head{flex:none;display:flex;align-items:center;gap:10px;background:var(--brand);color:#fff;
+  padding:12px 16px;padding-top:max(12px,env(safe-area-inset-top,0px))}
+.logo{display:flex;align-items:center;gap:8px;font-family:"Sora";font-weight:700;font-size:16px}
+.logo svg{width:22px;height:22px}
+.head .sub{margin-left:auto;font-size:11.5px;color:#bfe0d1;font-weight:600}
+
+.bar{flex:none;display:flex;align-items:center;gap:10px;background:var(--panel);border-bottom:1px solid var(--line);
+  padding:9px 14px;padding-left:max(14px,env(safe-area-inset-left,0px));padding-right:max(14px,env(safe-area-inset-right,0px))}
+.tbtn{width:30px;height:30px;flex:none;border:1px solid var(--line);background:var(--panel-2);color:var(--ink);
+  border-radius:8px;cursor:pointer;font-size:13px;display:grid;place-items:center}
+.tbtn:active{transform:translateY(1px)}
+.track{position:relative;flex:1;height:5px;border-radius:3px;background:var(--line);min-width:0}
+.track>i{position:absolute;left:0;top:0;height:100%;border-radius:3px;background:var(--brand);width:0;transition:width .25s linear}
+.track #ticks{position:absolute;inset:0}
+.track .tick{position:absolute;top:-3px;width:2px;height:11px;background:var(--line);border-radius:1px;filter:brightness(.8)}
+.scene{font-size:11px;font-weight:700;color:var(--ink-2);flex:none;min-width:56px;text-align:right}
+
+.stage{position:relative;flex:1;min-height:0;background:var(--panel-2);display:flex;flex-direction:column;overflow:hidden}
+.chrome{flex:none;display:flex;align-items:center;gap:8px;background:var(--chrome);border-bottom:1px solid var(--line);padding:9px 12px}
+.dots{display:flex;gap:6px}.dots i{width:11px;height:11px;border-radius:50%;display:block}
+.dots i:nth-child(1){background:#ff5f57}.dots i:nth-child(2){background:#febc2e}.dots i:nth-child(3){background:#28c840}
+.url{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:5px 10px;
+  font-size:12px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:6px}
+.content{flex:1;min-height:0;overflow:auto}
+
+/* terminal */
+.term{height:100%;background:var(--term-bg);color:var(--term-fg);padding:14px 16px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;line-height:1.7;overflow:auto}
+.tl{white-space:pre-wrap;word-break:break-word}.tl.out{color:var(--term-out)}
+.pr{color:var(--term-pr);font-weight:600}.dl{color:var(--term-dl)}
+.caret{display:inline-block;width:7px;height:14px;background:var(--term-fg);vertical-align:-2px;margin-left:1px;animation:blink 1s steps(2) infinite}
+@keyframes blink{0%,50%{opacity:1}51%,100%{opacity:0}}
+
+/* github-ish pages */
+.pg{padding:14px 16px;font-size:13px}
+.ghtabs{display:flex;gap:16px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.ghtabs span{padding:8px 2px;font-size:13px;color:var(--ink-2);font-weight:600;border-bottom:2px solid transparent}
+.ghtabs span.on{color:var(--ink);border-bottom-color:var(--accent)}
+.repohdr{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;margin-bottom:4px}
+.repohdr .vis{font-size:10px;font-weight:700;border:1px solid var(--line);border-radius:999px;padding:1px 8px;color:var(--ink-2)}
+.files{border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:10px}
+.frow{display:flex;align-items:center;gap:9px;padding:9px 12px;border-bottom:1px solid var(--line);font-size:13px}
+.frow:last-child{border-bottom:0}.frow .nm{font-weight:600}.frow .msg{margin-left:auto;color:var(--ink-2);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%}
+.frow .ic{width:16px;text-align:center}
+.btn{display:inline-flex;align-items:center;gap:7px;background:var(--green);color:#fff;border:0;border-radius:8px;
+  padding:9px 13px;font-weight:700;font-size:13px}
+.btn.blue{background:var(--blue)}.btn.ghost{background:var(--panel);color:var(--ink);border:1px solid var(--line)}
+.panel{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:12px;margin-top:10px}
+.inp{display:flex;flex-direction:column;gap:5px;margin-bottom:10px}
+.inp label{font-size:11px;color:var(--ink-2);font-weight:700}
+.inp .box{border:1px solid var(--line);border-radius:7px;padding:8px 10px;font-family:ui-monospace,monospace;font-size:12px;background:var(--panel-2)}
+.job{display:flex;align-items:center;gap:10px;padding:9px 11px;border:1px solid var(--line);border-radius:9px;margin-top:8px;font-size:13px;font-weight:600}
+.job .s{margin-left:auto;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px}
+.job .s.run{color:var(--amber);background:color-mix(in srgb,var(--amber) 18%,transparent)}
+.job .s.ok{color:var(--green);background:color-mix(in srgb,var(--green) 18%,transparent)}
+.spin{width:15px;height:15px;border:2px solid var(--line);border-top-color:var(--amber);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.chk{color:var(--green);font-weight:800}
+.joblog{margin-top:10px;background:var(--term-bg);color:var(--term-out);border-radius:9px;padding:10px 12px;
+  font-family:ui-monospace,monospace;font-size:11.5px;line-height:1.7;max-height:150px;overflow:auto}
+.joblog .g{color:var(--term-pr)}
+.arts{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.art{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:13px;font-weight:600}
+.art .dl{margin-left:auto;color:var(--blue);font-weight:700;font-size:12px}
+.phone{margin:6px auto 0;width:200px;border:2px solid var(--line);border-radius:22px;background:var(--panel);padding:14px 12px 18px;box-shadow:var(--shadow)}
+.apps{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:6px}
+.appic{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:10.5px;font-weight:600;text-align:center;color:var(--ink-2)}
+.appic .sq{width:46px;height:46px;border-radius:13px;display:grid;place-items:center;color:#fff}
+.installed{display:flex;align-items:center;gap:8px;justify-content:center;color:var(--green);font-weight:700;font-size:12.5px;margin-bottom:10px}
+.prrow{display:flex;align-items:center;gap:9px;font-size:12.5px;padding:7px 0}
+.prrow .chk{font-size:14px}
+
+.cap{flex:none;background:var(--panel);border-top:1px solid var(--line);padding:11px 16px;
+  padding-bottom:max(11px,env(safe-area-inset-bottom,0px));display:flex;gap:10px;align-items:flex-start}
+.cap .k{font-size:9.5px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:var(--accent);
+  border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));border-radius:6px;padding:3px 6px;flex:none;margin-top:1px}
+.cap .t{font-size:13px;font-weight:600;line-height:1.4;transition:opacity .25s}
+.cap .t.out{opacity:0}
+
+.closing{position:absolute;inset:0;z-index:20;background:linear-gradient(160deg,var(--brand),#06281e);
+  display:flex;align-items:center;justify-content:center;padding:24px;text-align:center}
+.closing-in{display:flex;flex-direction:column;align-items:center;gap:12px;color:#fff;max-width:320px}
+.closing-in h2{font-family:"Sora";font-size:26px}.closing-in p{color:#bfe0d1;font-size:14px;margin:0}
+.closing-in .row{display:flex;gap:8px;width:100%}
+.closing-in a,.closing-in button{flex:1;border-radius:10px;padding:12px;font-weight:700;font-size:14px;cursor:pointer;text-decoration:none;text-align:center}
+.closing-in .replay{background:rgba(255,255,255,.14);color:#fff;border:0}
+.closing-in .open{background:#fff;color:var(--brand);border:0}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important}}
+</style>
+
+<div class="wrap" id="wrap">
+  <div class="head">
+    <div class="logo">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="rgba(255,255,255,.14)"/>
+        <path d="M16 6c-4.4 0-8 3.4-8 7.6 0 5 6.3 10.9 7.4 11.9.35.3.85.3 1.2 0C17.7 24.5 24 18.6 24 13.6 24 9.4 20.4 6 16 6z" fill="#f5a623"/>
+        <circle cx="16" cy="13.3" r="3" fill="#0e4d3a"/></svg>
+      Oriwa on GitHub
+    </div>
+    <span class="sub" id="themeBtn" style="cursor:pointer" title="Toggle theme">◐ theme</span>
+  </div>
+
+  <div class="bar">
+    <button class="tbtn" id="playBtn" aria-label="Play or pause">❚❚</button>
+    <button class="tbtn" id="restartBtn" aria-label="Restart">↺</button>
+    <div class="track"><i id="prog"></i><span id="ticks"></span></div>
+    <span class="scene" id="sceneLabel">Push</span>
+    <button class="tbtn" id="skipBtn" aria-label="Skip chapter">⏭</button>
+  </div>
+
+  <div class="stage">
+    <div class="chrome"><span class="dots"><i></i><i></i><i></i></span><span class="url" id="url">zsh — oriwa</span></div>
+    <div class="content" id="content"></div>
+  </div>
+
+  <div class="cap"><span class="k" id="capK">Terminal</span><span class="t" id="capT">Starting…</span></div>
+
+  <div class="closing" id="closing" hidden>
+    <div class="closing-in">
+      <svg viewBox="0 0 32 32" width="42" height="42" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="rgba(255,255,255,.14)"/>
+        <path d="M16 6c-4.4 0-8 3.4-8 7.6 0 5 6.3 10.9 7.4 11.9.35.3.85.3 1.2 0C17.7 24.5 24 18.6 24 13.6 24 9.4 20.4 6 16 6z" fill="#f5a623"/>
+        <circle cx="16" cy="13.3" r="3" fill="#0e4d3a"/></svg>
+      <h2>Ship Oriwa from GitHub</h2>
+      <p>Push once, and every change rebuilds the Rides, Captain and Host APKs.</p>
+      <div class="row">
+        <button class="replay" id="replayBtn">↺ Watch again</button>
+        <a class="open" href="https://claude.ai/artifact/77tts3heWdZjJdjFNx8Xaf" target="_blank" rel="noopener">App tour</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const esc=s=>(s||'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const content=$('content'),urlEl=$('url'),capK=$('capK'),capT=$('capT'),prog=$('prog'),ticksEl=$('ticks'),sceneLabel=$('sceneLabel'),playBtn=$('playBtn');
+
+$('themeBtn').onclick=()=>{const r=document.documentElement;
+  const cur=r.getAttribute('data-theme')||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');
+  r.setAttribute('data-theme',cur==='dark'?'light':'dark');};
+
+const SCENE={push:'Push',repo:'Repo',build:'Build',install:'Install',develop:'Develop',end:'Done'};
+const KICK={push:'Terminal',repo:'GitHub',build:'GitHub Actions',install:'Your phone',develop:'Pull request',end:'Oriwa'};
+
+/* ---- GitHub-ish page templates ---- */
+const files=[
+  ['📁','.github','CI: build 3 APKs'],['📁','oriwa-host','dispatch · rates · payments'],
+  ['📁','oriwa-mobile','Rides · Captain · Host'],['📄','.gitignore','node_modules, build, *.db'],
+  ['📄','INSTALL-APKS.md','how to get the APKs'],['📄','README.md','Initial commit: Oriwa platform'],
+];
+function repoPage(){return `<div class="pg">
+  <div class="ghtabs"><span class="on">&lt;&gt; Code</span><span>Actions</span><span>Issues</span><span>Settings</span></div>
+  <div class="repohdr">📦 you / <b>oriwa</b> <span class="vis">Private</span></div>
+  <div class="sub2" style="color:var(--ink-2);font-size:12px">Ride-hailing platform for Bushenyi–Ishaka — Rides, Captain &amp; Host.</div>
+  <div class="files">${files.map(f=>`<div class="frow"><span class="ic">${f[0]}</span><span class="nm">${f[1]}</span><span class="msg">${esc(f[2])}</span></div>`).join('')}</div>
+</div>`;}
+function actionsList(){return `<div class="pg">
+  <div class="ghtabs"><span>&lt;&gt; Code</span><span class="on">Actions</span><span>Issues</span><span>Settings</span></div>
+  <div style="display:flex;gap:14px">
+    <div style="flex:none;width:34%;font-size:12.5px"><div style="font-weight:700;margin-bottom:6px">Workflows</div>
+      <div style="padding:7px 9px;border-radius:7px;background:color-mix(in srgb,var(--blue) 12%,transparent);font-weight:600">⚙ Build Oriwa APKs</div></div>
+    <div style="flex:1;min-width:0">
+      <div class="panel">
+        <div style="font-weight:700;margin-bottom:8px">Run workflow</div>
+        <div class="inp"><label>host_url</label><div class="box">http://192.168.1.50:4000</div></div>
+        <button class="btn">▶ Run workflow</button>
+      </div>
+    </div>
+  </div></div>`;}
+function actionsRun(done){
+  const st=done?'<span class="s ok">✓ success</span>':'<span class="s run"><span class="spin"></span></span>';
+  const mark=done?'<span class="chk">✓</span>':'<span class="spin"></span>';
+  const jobs=['oriwa_rides','oriwa_captain','oriwa_host'].map(a=>`<div class="job">${done?'<span class="chk">✓</span>':'<span class="spin"></span>'} build (${a}) ${st}</div>`).join('');
+  const arts=done?`<div class="panel"><div style="font-weight:700;margin-bottom:4px">Artifacts</div><div class="arts">
+      ${['oriwa_rides','oriwa_captain','oriwa_host'].map(a=>`<div class="art">📦 ${a}-apk<span class="dl">⬇ ${a}.apk</span></div>`).join('')}</div></div>`:'';
+  return `<div class="pg">
+    <div class="ghtabs"><span>&lt;&gt; Code</span><span class="on">Actions</span><span>Issues</span><span>Settings</span></div>
+    <div style="font-weight:700;margin-bottom:2px">${mark} Build Oriwa APKs <span style="color:var(--ink-2);font-weight:600">#1</span></div>
+    <div style="color:var(--ink-2);font-size:12px;margin-bottom:6px">on: workflow_dispatch · ubuntu-latest</div>
+    ${jobs}
+    ${done?arts:'<div class="joblog" id="joblog"></div>'}
+  </div>`;}
+function phonePage(){return `<div class="pg">
+  <div class="installed">✓ Installed from oriwa_rides.apk</div>
+  <div class="phone">
+    <div style="text-align:center;font-size:11px;color:var(--ink-2);margin-bottom:10px">Oriwa — home screen</div>
+    <div class="apps">
+      <div class="appic"><span class="sq" style="background:#0e4d3a">🛵</span>Oriwa Rides</div>
+      <div class="appic"><span class="sq" style="background:#13694e">🧑‍✈️</span>Oriwa Captain</div>
+      <div class="appic"><span class="sq" style="background:#f5a623;color:#3a2a00">📊</span>Oriwa Host</div>
+    </div>
+  </div></div>`;}
+function prPage(){return `<div class="pg">
+  <div class="repohdr">🔀 Wire MoMo webhook to wallet credit <span style="color:var(--ink-2);font-weight:600;font-size:13px">#7</span></div>
+  <div style="color:var(--ink-2);font-size:12px;margin-bottom:8px">feature/momo-payments → main</div>
+  <div class="panel">
+    <div class="prrow"><span class="chk">✓</span> build (oriwa_rides) — APK built</div>
+    <div class="prrow"><span class="chk">✓</span> build (oriwa_captain) — APK built</div>
+    <div class="prrow"><span class="chk">✓</span> build (oriwa_host) — APK built</div>
+    <div class="prrow"><span class="chk">✓</span> All checks have passed</div>
+  </div>
+  <button class="btn" style="margin-top:12px;width:100%;justify-content:center">✓ Merge pull request</button>
+</div>`;}
+
+/* ---- terminal model ---- */
+let termLines=[], live=null;
+function renderTerm(){
+  let h='';
+  for(const l of termLines){
+    if(l.c==='cmd') h+=`<div class="tl"><span class="pr">~/oriwa</span><span class="dl"> $ </span>${esc(l.t)}</div>`;
+    else h+=`<div class="tl out">${esc(l.t)}</div>`;
+  }
+  if(live&&!live.done) h+=`<div class="tl"><span class="pr">~/oriwa</span><span class="dl"> $ </span>${esc(live.cmd.slice(0,Math.floor(live.n)))}<span class="caret"></span></div>`;
+  content.innerHTML=`<div class="term" id="term">${h}</div>`;
+  const t=$('term'); if(t) t.scrollTop=t.scrollHeight;
+}
+
+/* ---- storyboard ---- */
+const PR='~/oriwa $ ';
+function type(cmd,out,hold,act){return {kind:'type',act,cmd,out:out||[],hold:hold||800};}
+function page(act,url,html,cap,ms,onEnter){return {kind:'page',act,url,html,cap,ms:ms||3600,onEnter};}
+
+const STEPS=[
+  // PUSH
+  {kind:'type',act:'push',reset:true,cmd:'git init',out:['Initialized empty Git repository in ~/oriwa/.git/'],hold:700,cap:'In your project folder, start a Git repo.'},
+  {kind:'type',act:'push',cmd:'git add .',out:[],hold:500,cap:'Stage every file.'},
+  {kind:'type',act:'push',cmd:'git commit -m "Initial commit: Oriwa platform"',out:['[main (root-commit) a1b2c3d] Initial commit: Oriwa platform',' 41 files changed, 3812 insertions(+)'],hold:900,cap:'Make your first commit.'},
+  {kind:'type',act:'push',cmd:'git remote add origin https://github.com/you/oriwa.git',out:[],hold:500,cap:'Point it at a new empty GitHub repo.'},
+  {kind:'type',act:'push',cmd:'git push -u origin main',out:['Enumerating objects: 41, done.','Writing objects: 100% (41/41), 48.2 KiB, done.','To github.com:you/oriwa.git',' * [new branch]      main -> main'],hold:1200,cap:'Push it up to GitHub.'},
+  // REPO
+  page('repo','github.com/you/oriwa',repoPage,'Your code is on GitHub — backend, the three apps, and the build workflow.',4000),
+  // BUILD
+  page('build','github.com/you/oriwa/actions',actionsList,'Open Actions → “Build Oriwa APKs”, set your backend URL, and Run workflow.',4400),
+  {kind:'page',act:'build',url:'github.com/you/oriwa/actions/runs/1',html:()=>actionsRun(false),cap:'GitHub compiles all three apps on its own runners.',ms:5200,
+    onEnter(){ const log=$('joblog'); if(!log)return; const lines=['Set up job','Setup Flutter 3.x','$ flutter pub get','Resolving dependencies…','$ flutter build apk --release','Running Gradle task assembleRelease…','✓ Built build/app/outputs/flutter-apk/app-release.apk']; let i=0;
+      Director._iv=setInterval(()=>{ if(i>=lines.length){return;} const cls=lines[i].startsWith('✓')?'g':''; log.innerHTML+=`<div class="${cls}">${esc(lines[i])}</div>`; log.scrollTop=log.scrollHeight; i++; },620); }},
+  {kind:'page',act:'build',url:'github.com/you/oriwa/actions/runs/1',html:()=>actionsRun(true),cap:'Green across the board — three APKs built and attached as artifacts.',ms:4200},
+  // INSTALL
+  page('install','your phone',phonePage,'Download the APKs, sideload them, and the three Oriwa apps are installed.',4400),
+  // DEVELOP
+  {kind:'type',act:'develop',reset:true,cmd:'git checkout -b feature/momo-payments',out:["Switched to a new branch 'feature/momo-payments'"],hold:700,cap:'For new work, branch off.'},
+  {kind:'type',act:'develop',cmd:'git commit -am "Wire MoMo webhook to wallet credit"',out:['[feature/momo-payments 9f8e7d6] Wire MoMo webhook to wallet credit',' 1 file changed, 18 insertions(+)'],hold:800,cap:'Commit your change.'},
+  {kind:'type',act:'develop',cmd:'git push -u origin feature/momo-payments',out:['remote: Create a pull request for \'feature/momo-payments\' on GitHub:','remote:   https://github.com/you/oriwa/pull/new/feature/momo-payments'],hold:1000,cap:'Push the branch.'},
+  page('develop','github.com/you/oriwa/pull/7',prPage,'Open a pull request — CI rebuilds and checks the APKs on every change.',4600),
+  // END
+  {kind:'end',act:'end'},
+];
+
+/* ---- director ---- */
+const Director={
+  i:0, elapsed:0, playing:false, done:false, curAct:null, _iv:null,
+  w:[], cum:[], total:0,
+  build(){
+    this.w=STEPS.map(s=> s.kind==='type' ? (s.cmd.length*26 + (s.hold||800) + s.out.length*120) : (s.kind==='end'?400:(s.ms||3600)));
+    this.total=this.w.reduce((a,b)=>a+b,0); this.cum=[]; let c=0; for(const w of this.w){this.cum.push(c);c+=w;}
+    ticksEl.innerHTML=''; let act=null;
+    STEPS.forEach((s,idx)=>{ if(s.act!==act&&idx>0&&s.act!=='end'){const t=document.createElement('span');t.className='tick';t.style.left=(this.cum[idx]/this.total*100)+'%';ticksEl.appendChild(t);} act=s.act; });
+  },
+  setCaption(k,t){capT.classList.add('out');setTimeout(()=>{capK.textContent=k;capT.textContent=t;capT.classList.remove('out');},150);},
+  enterStep(){
+    if(this._iv){clearInterval(this._iv);this._iv=null;}
+    const s=STEPS[this.i]; this.elapsed=0;
+    if(s.act!==this.curAct){this.curAct=s.act; sceneLabel.textContent=SCENE[s.act]||'';}
+    if(s.reset){termLines=[];live=null;}
+    if(s.kind==='type'){ urlEl.textContent='zsh — oriwa'; live={cmd:s.cmd,n:0,out:s.out,done:false,holdAt:0}; renderTerm(); }
+    else if(s.kind==='page'){ urlEl.textContent='🔒 '+s.url; content.innerHTML=s.html(); if(s.onEnter)s.onEnter(); }
+    else if(s.kind==='end'){ return this.finish(); }
+    if(s.cap) this.setCaption(s.kicker||KICK[s.act]||'Oriwa', s.cap);
+  },
+  advance(){ this.i++; if(this.i>=STEPS.length) return this.finish(); this.enterStep(); },
+  pump(dt){
+    if(!this.playing||this.done) return;
+    const s=STEPS[this.i]; if(!s) return;
+    this.elapsed+=dt*1000;
+    prog.style.width=Math.min(100,(this.cum[this.i]+Math.min(this.elapsed,this.w[this.i]))/this.total*100)+'%';
+    if(s.kind==='type'){
+      if(live&&!live.done){
+        live.n=Math.min(live.cmd.length, live.n+42*dt);
+        if(live.n>=live.cmd.length){ live.done=true; termLines.push({c:'cmd',t:live.cmd}); for(const o of live.out) termLines.push({c:'out',t:o}); live.holdAt=this.elapsed; }
+        renderTerm();
+      } else if(this.elapsed-(live?live.holdAt:0) >= (s.hold||800)) this.advance();
+    } else { if(this.elapsed>=(s.ms||3600)) this.advance(); }
+  },
+  reset(){ if(this._iv){clearInterval(this._iv);this._iv=null;} this.i=0;this.elapsed=0;this.curAct=null;this.done=false;
+    termLines=[];live=null; $('closing').hidden=true; prog.style.width='0%'; },
+  restart(){ this.reset(); this.playing=true; playBtn.textContent='❚❚'; this.enterStep(); },
+  finish(){ this.done=true; this.playing=false; playBtn.textContent='▶'; prog.style.width='100%'; sceneLabel.textContent='Done'; $('closing').hidden=false; },
+  toggle(){ if(this.done) return this.restart(); this.playing=!this.playing; playBtn.textContent=this.playing?'❚❚':'▶'; },
+  skip(){ if(this.done)return; let j=this.i+1; while(j<STEPS.length && STEPS[j].act===this.curAct) j++; if(j>=STEPS.length) return this.finish(); this.i=j; this.enterStep(); },
+};
+
+playBtn.onclick=()=>Director.toggle();
+$('restartBtn').onclick=()=>Director.restart();
+$('skipBtn').onclick=()=>Director.skip();
+$('replayBtn').onclick=()=>Director.restart();
+
+let last=performance.now();
+function loop(now){ const raw=(now-last)/1000; last=now; if(Director.playing&&!Director.done) Director.pump(Math.min(0.05,raw)); requestAnimationFrame(loop); }
+Director.build(); Director.restart(); requestAnimationFrame(loop);
+</script>

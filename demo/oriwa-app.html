@@ -1,0 +1,771 @@
+<title>Oriwa</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one mobile "device" column (map-first) on a backdrop; header + role
+   switch on top, a schematic Bushenyi–Ishaka map, and a role-specific sheet. */
+:root{
+  --brand:#0e4d3a; --brand-2:#13694e; --brand-ink:#f3fbf6;
+  --accent:#f5a623; --accent-ink:#3a2a00;
+  --bg:#e7ebe6; --surface:#ffffff; --surface-2:#f2f5f1; --surface-3:#e9ede8;
+  --ink:#152019; --ink-2:#5b6a62; --ink-3:#87958d; --line:#e1e6df;
+  --land:#e9ece5; --land-2:#e0e4db; --road:#ffffff; --road-ink:#cdd3c9; --park:#d1e4c6; --wet:#cfe0df;
+  --good:#1f9d57; --warn:#e0a106; --bad:#d6453d;
+  --shadow:0 10px 30px rgba(18,40,30,.14), 0 2px 8px rgba(18,40,30,.08);
+  --you:#f5a623; --r:16px;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --brand:#149069; --brand-2:#17a579; --brand-ink:#f3fbf6;
+  --accent:#f6b23d; --accent-ink:#2a1e00;
+  --bg:#0a0f0c; --surface:#121a15; --surface-2:#19221c; --surface-3:#1f2a23;
+  --ink:#e9efe9; --ink-2:#93a79b; --ink-3:#6c7e73; --line:#26312a;
+  --land:#101712; --land-2:#16201a; --road:#28332b; --road-ink:#35463b; --park:#163020; --wet:#13302e;
+  --good:#2bb268; --warn:#e9b23a; --bad:#e2605a;
+  --shadow:0 12px 34px rgba(0,0,0,.5), 0 2px 10px rgba(0,0,0,.4); --you:#f6b23d; color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --brand:#149069; --brand-2:#17a579; --brand-ink:#f3fbf6;
+  --accent:#f6b23d; --accent-ink:#2a1e00;
+  --bg:#0a0f0c; --surface:#121a15; --surface-2:#19221c; --surface-3:#1f2a23;
+  --ink:#e9efe9; --ink-2:#93a79b; --ink-3:#6c7e73; --line:#26312a;
+  --land:#101712; --land-2:#16201a; --road:#28332b; --road-ink:#35463b; --park:#163020; --wet:#13302e;
+  --good:#2bb268; --warn:#e9b23a; --bad:#e2605a;
+  --shadow:0 12px 34px rgba(0,0,0,.5), 0 2px 10px rgba(0,0,0,.4); --you:#f6b23d; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Plus Jakarta Sans",system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  display:flex;justify-content:center;align-items:center;-webkit-font-smoothing:antialiased}
+h1,h2,h3{font-family:"Sora","Plus Jakarta Sans",system-ui,sans-serif;margin:0;text-wrap:balance}
+button{font-family:inherit}
+.tnum{font-variant-numeric:tabular-nums}
+
+.device{position:relative;width:100%;max-width:440px;height:min(100%,924px);
+  background:var(--surface);display:flex;flex-direction:column;overflow:hidden;box-shadow:var(--shadow)}
+@media(min-width:480px){ .device{border-radius:34px;height:min(100% - 24px,900px)} body{padding:12px} }
+
+.hdr{position:relative;z-index:6;background:var(--brand);color:var(--brand-ink);
+  padding:14px 16px 12px;padding-top:max(14px,env(safe-area-inset-top,0px));
+  display:flex;flex-direction:column;gap:12px;flex:none}
+.brandrow{display:flex;align-items:center;gap:10px}
+.logo{display:flex;align-items:center;gap:9px;font-family:"Sora";font-weight:700;font-size:19px;letter-spacing:-.01em}
+.logo .mark{width:26px;height:26px;flex:none}
+.tag{font-size:11px;color:#bfe0d1;font-weight:500;margin-left:auto;text-align:right;line-height:1.25}
+.seg{display:flex;background:rgba(0,0,0,.18);border-radius:11px;padding:3px;gap:3px}
+.seg button{flex:1;border:0;background:transparent;color:#cfe6da;font-weight:600;font-size:13px;
+  padding:8px 6px;border-radius:8px;cursor:pointer;transition:.15s;display:flex;align-items:center;justify-content:center;gap:6px}
+.seg button .d{width:7px;height:7px;border-radius:50%;background:currentColor;opacity:.6}
+.seg button[aria-selected="true"]{background:var(--surface);color:var(--brand);box-shadow:0 1px 3px rgba(0,0,0,.2)}
+
+.screen{position:relative;flex:1;min-height:0;background:var(--land);overflow:hidden}
+.map{position:absolute;inset:0;width:100%;height:100%;display:block}
+.maplabel{font-family:"Plus Jakarta Sans";font-weight:600;fill:var(--ink-2);pointer-events:none}
+.roadlabel{font-family:"Plus Jakarta Sans";font-weight:500;fill:var(--ink-3);letter-spacing:.02em;pointer-events:none}
+
+.topbar{position:absolute;left:0;right:0;top:0;z-index:4;display:flex;gap:8px;align-items:flex-start;
+  padding:12px;padding-left:max(12px,env(safe-area-inset-left,0px));padding-right:max(12px,env(safe-area-inset-right,0px));pointer-events:none}
+.chip{pointer-events:auto;background:var(--surface);color:var(--ink);border:1px solid var(--line);
+  border-radius:999px;padding:7px 12px;font-size:12.5px;font-weight:600;box-shadow:var(--shadow);
+  display:inline-flex;align-items:center;gap:7px;max-width:100%}
+.chip .dot{width:8px;height:8px;border-radius:50%;background:var(--good);flex:none}
+.chip.muted .dot{background:var(--ink-3)} .chip.warn .dot{background:var(--warn)}
+.chip.surge{background:color-mix(in srgb,var(--accent) 16%,var(--surface));color:var(--accent-ink);border-color:transparent}
+.chip.surge .dot{background:var(--accent)}
+.iconbtn{pointer-events:auto;margin-left:auto;background:var(--surface);border:1px solid var(--line);color:var(--ink);
+  width:38px;height:38px;border-radius:50%;box-shadow:var(--shadow);cursor:pointer;font-size:16px;display:grid;place-items:center}
+
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:5;background:var(--surface);
+  border-top-left-radius:22px;border-top-right-radius:22px;box-shadow:0 -10px 30px rgba(18,40,30,.16);
+  padding:8px 16px 16px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+  padding-bottom:max(16px,env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:12px;max-height:74%;overflow:auto}
+.grab{width:38px;height:4px;border-radius:2px;background:var(--line);margin:2px auto 2px}
+.sheet h2{font-size:17px;font-weight:700}
+.sub{color:var(--ink-2);font-size:13px;line-height:1.45}
+.row{display:flex;gap:10px;align-items:center}
+.row.wrap{flex-wrap:wrap} .spread{justify-content:space-between}
+
+.prods{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.prod{border:1.5px solid var(--line);border-radius:14px;padding:11px 12px;cursor:pointer;background:var(--surface-2);
+  display:flex;gap:10px;align-items:center;transition:.15s}
+.prod[aria-pressed="true"]{border-color:var(--brand);background:color-mix(in srgb,var(--brand) 8%,var(--surface))}
+.prod .ic{width:34px;height:34px;flex:none;border-radius:10px;background:var(--surface-3);display:grid;place-items:center}
+.prod .nm{font-weight:700;font-size:14px} .prod .pc{font-size:12px;color:var(--ink-2)}
+.prod .fare{margin-left:auto;text-align:right;font-weight:700;font-size:14px}
+.prod .fare small{display:block;font-weight:500;color:var(--ink-2);font-size:10.5px}
+
+.pays{display:flex;gap:7px;flex-wrap:wrap}
+.pay{border:1.5px solid var(--line);background:var(--surface-2);border-radius:10px;padding:8px 11px;font-size:12.5px;
+  font-weight:600;cursor:pointer;display:flex;gap:6px;align-items:center;color:var(--ink)}
+.pay[aria-pressed="true"]{border-color:var(--brand);background:color-mix(in srgb,var(--brand) 8%,var(--surface));color:var(--brand-2)}
+.pay .g{width:16px;height:16px;border-radius:4px;display:grid;place-items:center;font-size:10px;font-weight:800;color:#fff}
+
+.field{display:flex;align-items:center;gap:10px;background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:11px 12px}
+.field .pin{width:10px;height:10px;border-radius:50%;flex:none}
+.field .pin.a{background:var(--brand)} .field .pin.b{background:var(--accent)}
+.field .txt{min-width:0}
+.field .lbl{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);font-weight:600}
+.field .val{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.btn{appearance:none;border:0;border-radius:13px;padding:14px 16px;font-weight:700;font-size:15px;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;gap:9px;width:100%;transition:.15s;color:#fff;background:var(--brand)}
+.btn:active{transform:translateY(1px)}
+.btn.accent{background:var(--accent);color:var(--accent-ink)}
+.btn.ghost{background:var(--surface-2);color:var(--ink);border:1px solid var(--line)}
+.btn.bad{background:color-mix(in srgb,var(--bad) 14%,var(--surface));color:var(--bad);border:1px solid color-mix(in srgb,var(--bad) 30%,var(--line))}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+
+.capcard{display:flex;gap:12px;align-items:center;background:var(--surface-2);border:1px solid var(--line);border-radius:14px;padding:12px}
+.avatar{width:46px;height:46px;border-radius:50%;flex:none;display:grid;place-items:center;font-weight:700;color:#fff;font-family:"Sora";font-size:17px}
+.capcard .nm{font-weight:700;font-size:15px}
+.capcard .meta{font-size:12.5px;color:var(--ink-2);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pill{font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;background:var(--surface-3);color:var(--ink-2)}
+.pill.plate{letter-spacing:.04em;background:var(--ink);color:var(--surface);font-family:"Sora"}
+.pill.helmet{background:color-mix(in srgb,var(--accent) 22%,var(--surface));color:var(--accent-ink)}
+.star{color:var(--accent)}
+
+.steps{display:flex;gap:6px}
+.steps .s{flex:1;height:5px;border-radius:3px;background:var(--surface-3)}
+.steps .s.on{background:var(--brand)} .steps .s.acc{background:var(--accent)}
+
+.offer{border:1.5px solid var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--surface));border-radius:16px;padding:13px;display:flex;flex-direction:column;gap:10px}
+.cdbar{height:6px;border-radius:3px;background:var(--surface-3);overflow:hidden}
+.cdbar>i{display:block;height:100%;background:var(--accent);width:100%;transition:width .25s linear}
+
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stat{background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:10px}
+.stat .v{font-family:"Sora";font-weight:700;font-size:19px;line-height:1}
+.stat .k{font-size:10.5px;color:var(--ink-2);margin-top:4px;letter-spacing:.02em}
+.list{display:flex;flex-direction:column;gap:7px}
+.li{display:flex;gap:10px;align-items:center;background:var(--surface-2);border:1px solid var(--line);border-radius:11px;padding:9px 11px;font-size:12.5px}
+.li .st{margin-left:auto;font-weight:700;font-size:11px;padding:3px 8px;border-radius:999px}
+.st.dispatching{background:color-mix(in srgb,var(--warn) 18%,var(--surface));color:var(--warn)}
+.st.accepted,.st.arrived{background:color-mix(in srgb,var(--brand) 14%,var(--surface));color:var(--brand-2)}
+.st.in_progress{background:color-mix(in srgb,var(--accent) 18%,var(--surface));color:var(--accent-ink)}
+.st.completed{background:color-mix(in srgb,var(--good) 16%,var(--surface));color:var(--good)}
+.st.no_captains,.st.cancelled{background:color-mix(in srgb,var(--bad) 14%,var(--surface));color:var(--bad)}
+.st.online{background:color-mix(in srgb,var(--good) 16%,var(--surface));color:var(--good)}
+.st.on_trip{background:color-mix(in srgb,var(--accent) 18%,var(--surface));color:var(--accent-ink)}
+.st.offline{background:var(--surface-3);color:var(--ink-3)}
+.log{display:flex;flex-direction:column;gap:0;max-height:150px;overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface-2)}
+.logline{display:flex;gap:9px;padding:8px 11px;font-size:12px;border-bottom:1px solid var(--line);align-items:baseline}
+.logline:last-child{border-bottom:0}
+.logline .t{color:var(--ink-3);font-variant-numeric:tabular-nums;flex:none;font-size:11px}
+.seg-sub{display:flex;gap:6px;margin:-2px 0 2px}
+.seg-sub button{flex:1;border:1px solid var(--line);background:var(--surface-2);color:var(--ink-2);font-weight:600;font-size:12px;padding:7px;border-radius:9px;cursor:pointer}
+.seg-sub button[aria-selected="true"]{background:var(--brand);color:#fff;border-color:var(--brand)}
+
+.check{display:flex;flex-direction:column;gap:8px}
+.chk{display:flex;gap:10px;align-items:center;background:var(--surface-2);border:1px solid var(--line);border-radius:11px;padding:11px 12px;cursor:pointer;font-size:13.5px;font-weight:600}
+.chk .box{width:22px;height:22px;border-radius:6px;border:2px solid var(--line);flex:none;display:grid;place-items:center;color:#fff;font-size:13px}
+.chk[aria-checked="true"]{border-color:var(--brand);background:color-mix(in srgb,var(--brand) 7%,var(--surface))}
+.chk[aria-checked="true"] .box{background:var(--brand);border-color:var(--brand)}
+.wallet{display:flex;align-items:center;gap:10px;background:color-mix(in srgb,var(--brand) 6%,var(--surface));border:1px solid var(--line);border-radius:12px;padding:12px}
+.wallet .v{font-family:"Sora";font-weight:700;font-size:18px}
+.notew{font-size:11.5px;color:var(--warn);font-weight:600}
+
+.hint{position:absolute;inset:0;z-index:20;background:rgba(6,14,10,.72);display:flex;align-items:flex-end;padding:16px}
+.hintcard{background:var(--surface);border-radius:18px;padding:18px;width:100%;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:10px}
+.hintcard h2{font-size:18px}
+.hintcard ul{margin:2px 0 0;padding-left:18px;color:var(--ink-2);font-size:13px;line-height:1.6}
+.toast{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);z-index:30;background:var(--ink);color:var(--surface);
+  padding:10px 15px;border-radius:999px;font-size:13px;font-weight:600;box-shadow:var(--shadow);opacity:0;transition:.25s;pointer-events:none;max-width:90%}
+.toast.show{opacity:1}
+.rate{display:flex;gap:8px;justify-content:center}
+.rate button{background:none;border:0;font-size:30px;cursor:pointer;color:var(--surface-3);line-height:1;padding:0}
+.rate button.on{color:var(--accent)}
+.muted-note{font-size:11.5px;color:var(--ink-3);text-align:center;line-height:1.4}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+.pulse{transform-box:fill-box;transform-origin:center}
+@keyframes pulse{0%{r:3;opacity:.5}70%{r:11;opacity:0}100%{opacity:0}}
+</style>
+
+<div class="device" id="app">
+  <header class="hdr">
+    <div class="brandrow">
+      <div class="logo">
+        <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+          <circle cx="16" cy="16" r="16" fill="rgba(255,255,255,.14)"/>
+          <path d="M16 6c-4.4 0-8 3.4-8 7.6 0 5 6.3 10.9 7.4 11.9.35.3.85.3 1.2 0C17.7 24.5 24 18.6 24 13.6 24 9.4 20.4 6 16 6z" fill="#f5a623"/>
+          <circle cx="16" cy="13.3" r="3" fill="#0e4d3a"/>
+        </svg>
+        <span>Oriwa</span>
+      </div>
+      <div class="tag">“Oriwa?” — where are you?<br>Bushenyi–Ishaka</div>
+    </div>
+    <div class="seg" role="tablist" aria-label="App mode">
+      <button role="tab" data-mode="rider" aria-selected="true"><span class="d"></span>Rides</button>
+      <button role="tab" data-mode="captain" aria-selected="false"><span class="d"></span>Captain</button>
+      <button role="tab" data-mode="host" aria-selected="false"><span class="d"></span>Host</button>
+    </div>
+  </header>
+
+  <div class="screen">
+    <svg class="map" id="map" viewBox="0 0 100 150" preserveAspectRatio="xMidYMid slice" aria-label="Map of Bushenyi–Ishaka">
+      <defs>
+        <symbol id="ic-boda" viewBox="0 0 24 24"><path d="M5 17a3 3 0 1 0 0-.01M19 17a3 3 0 1 0 0-.01M6 15l3-5h5l2 3h2M9 10l-1-3H6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="ic-car" viewBox="0 0 24 24"><path d="M4 16v-3l2-5h12l2 5v3M4 16h16M7 16v2M17 16v2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      </defs>
+      <rect x="0" y="0" width="100" height="150" fill="var(--land)"/>
+      <g id="layer-decor"></g>
+      <g id="layer-park"></g>
+      <g id="layer-roads"></g>
+      <g id="layer-roadlabels"></g>
+      <g id="layer-landmarks"></g>
+      <g id="layer-route"></g>
+      <g id="layer-markers"></g>
+    </svg>
+
+    <div class="topbar">
+      <span class="chip" id="statusChip"><span class="dot"></span><span id="statusText">Locating…</span></span>
+      <span class="chip surge" id="surgeChip" hidden><span class="dot"></span><span id="surgeText">Surge</span></span>
+      <button class="iconbtn" id="themeBtn" title="Toggle theme" aria-label="Toggle light or dark">◐</button>
+    </div>
+
+    <section class="sheet" id="sheet" aria-live="polite"></section>
+    <div class="toast" id="toast"></div>
+
+    <div class="hint" id="hint" hidden>
+      <div class="hintcard">
+        <h2>Welcome to Oriwa</h2>
+        <p class="sub">A boda &amp; car hailing app launching in <b>Bushenyi–Ishaka</b>. One system, three apps — all running live in your browser.</p>
+        <ul>
+          <li><b>Oriwa Rides</b> — set a drop-off and request a ride, pay cash or mobile money.</li>
+          <li><b>Oriwa Captain</b> — pass the safety check, go online, accept nearby trips.</li>
+          <li><b>Oriwa Host</b> — the admin centre controlling rates, surge and dispatch.</li>
+        </ul>
+        <button class="btn" id="hintOk">Start</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ============================================================
+   ORIWA — Bushenyi–Ishaka. Self-contained demo of the
+   Oriwa Rides ↔ Oriwa Host ↔ Oriwa Captain dispatch flow.
+   The engine mirrors the Oriwa Host backend (rates, surge,
+   proximity matching, wallet + hybrid payments).
+   ============================================================ */
+
+/* ---------- geo + host-controlled rates ---------- */
+const R=6371000, toRad=d=>d*Math.PI/180;
+function haversine(a,b){
+  const dLat=toRad(b.lat-a.lat), dLng=toRad(b.lng-a.lng);
+  const h=Math.sin(dLat/2)**2+Math.cos(toRad(a.lat))*Math.cos(toRad(b.lat))*Math.sin(dLng/2)**2;
+  return 2*R*Math.asin(Math.sqrt(h));
+}
+const RATES={boda:{base:1500,perKm:600,perMin:80,min:2000},car:{base:3000,perKm:1200,perMin:150,min:4000}};
+const COMMISSION=0.12, WALLET_MIN_CASH=5000, SURGE_MAX=2;
+function estimateTrip(from,to,avgKmh=24){
+  const distance=haversine(from,to)*1.3;
+  return {distance:Math.round(distance),duration:Math.round(distance/1000/avgKmh*3600)};
+}
+function estimateFare(product,dist,dur,surge=1){
+  const p=RATES[product]||RATES.boda;
+  const raw=(p.base+p.perKm*dist/1000+p.perMin*dur/60)*surge;
+  return Math.max(p.min,Math.round(raw/100)*100);
+}
+function computeSurge(open,avail,manual){
+  if(manual!=null) return manual;
+  if(avail<=0) return SURGE_MAX;
+  const s=1+0.5*Math.max(0,open/avail-1);
+  return Math.min(SURGE_MAX,Math.max(1,Math.round(s*10)/10));
+}
+const commissionOn=f=>Math.round(f*COMMISSION/100)*100;
+const UGX=n=>'UGX '+Math.round(n).toLocaleString('en-UG');
+
+/* ---------- Bushenyi–Ishaka map model ---------- */
+const BBOX={minLat:-0.560,maxLat:-0.525,minLng:30.120,maxLng:30.205};
+function project(lat,lng){
+  return {x:(lng-BBOX.minLng)/(BBOX.maxLng-BBOX.minLng)*100,
+          y:(BBOX.maxLat-lat)/(BBOX.maxLat-BBOX.minLat)*150};
+}
+function unproject(x,y){
+  return {lng:BBOX.minLng+x/100*(BBOX.maxLng-BBOX.minLng),
+          lat:BBOX.maxLat-y/150*(BBOX.maxLat-BBOX.minLat)};
+}
+const LANDMARKS=[
+  {n:'Ishaka Town',    lat:-0.5440,lng:30.1375},
+  {n:'KIU Western',    lat:-0.5465,lng:30.1410},
+  {n:'Ishaka Hospital',lat:-0.5400,lng:30.1340},
+  {n:'Nkanga',         lat:-0.5350,lng:30.1520},
+  {n:'Nyakabirizi',    lat:-0.5300,lng:30.1655},
+  {n:'Kyeizooba',      lat:-0.5480,lng:30.1700},
+  {n:'District HQ',    lat:-0.5330,lng:30.1800},
+  {n:'Bushenyi Town',  lat:-0.5385,lng:30.1850},
+  {n:'Bushenyi Market',lat:-0.5372,lng:30.1878},
+  {n:'Taxi Park',      lat:-0.5392,lng:30.1835},
+];
+const ROADS=[
+  {n:'Mbarara–Kasese Hwy', p:[[-0.5450,30.1335],[-0.5420,30.1600],[-0.5388,30.1850],[-0.5360,30.1985]]},
+  {n:'Ishaka–Rukungiri Rd',p:[[-0.5460,30.1370],[-0.5520,30.1300],[-0.5560,30.1235]]},
+  {n:'Bushenyi–Mbarara Rd',p:[[-0.5388,30.1850],[-0.5470,30.1900],[-0.5545,30.1950]]},
+  {n:'Nyakabirizi Rd',     p:[[-0.5392,30.1835],[-0.5330,30.1760],[-0.5300,30.1655]]},
+  {n:'Hospital Rd',        p:[[-0.5440,30.1375],[-0.5400,30.1340],[-0.5365,30.1300]]},
+];
+const DECOR=[
+  "12,30 30,38 44,30","20,70 40,78 56,70","30,110 52,104 70,112","62,20 70,46 64,72",
+  "80,40 74,70 82,100","50,10 54,40 48,66","8,95 26,92 30,118","70,120 86,116 92,138",
+  "42,120 58,128 72,122","84,58 92,70 88,92","16,52 8,70 18,86","56,86 64,100 54,118"
+];
+const PARKS=["2,6 20,10 18,30 0,26","80,112 98,116 96,140 78,136"];
+
+/* ---------- engine (mirrors Oriwa Host dispatch) ---------- */
+const STATES={REQUESTED:'requested',DISPATCHING:'dispatching',ACCEPTED:'accepted',
+  ARRIVED:'arrived',IN_PROGRESS:'in_progress',COMPLETED:'completed',CANCELLED:'cancelled',NO_CAPTAINS:'no_captains'};
+const NAMES=['Tumusiime Allan','Natukunda Grace','Mugisha Robert','Ahimbisibwe Joel','Kyomuhendo Faith','Byaruhanga Paul'];
+const RIDER_NAMES=['Amooti','Kakuru','Atwiine','Komuhangi','Niwagaba','Tushabe','Ankunda','Kembabazi'];
+const PAY_META={cash:{n:'Cash',c:'#1f9d57'},momo:{n:'MTN MoMo',c:'#f5a623'},airtel:{n:'Airtel',c:'#d6453d'},wallet:{n:'Wallet',c:'#0e4d3a'}};
+
+let uid=0; const id=p=>p+(++uid);
+function rnd(a,b){return a+Math.random()*(b-a)}
+function pick(a){return a[Math.floor(Math.random()*a.length)]}
+
+const Engine={
+  captains:[], trips:[], log:[], listeners:new Set(),
+  you:{riderId:'rdr_you',captainId:'cap_you'}, earnings:0, manualSurge:null,
+
+  on(fn){this.listeners.add(fn);return ()=>this.listeners.delete(fn)},
+  emit(){for(const fn of this.listeners) fn()},
+  note(msg){this.log.unshift({t:Date.now(),msg});if(this.log.length>60)this.log.pop()},
+
+  init(){
+    const seeds=[
+      {lat:-0.5442,lng:30.1378,product:'boda',wallet:9000,helmet:'ISH-012'},
+      {lat:-0.5461,lng:30.1409,product:'boda',wallet:6500,helmet:'ISH-047'},
+      {lat:-0.5388,lng:30.1848,product:'car', wallet:12000,helmet:null},
+      {lat:-0.5372,lng:30.1872,product:'boda',wallet:2000,helmet:'BUSH-103'},
+      {lat:-0.5305,lng:30.1655,product:'boda',wallet:8000,helmet:'BUSH-076'},
+      {lat:-0.5420,lng:30.1600,product:'car', wallet:15000,helmet:null},
+    ];
+    seeds.forEach((s,i)=>this.captains.push({
+      id:id('cap_'),name:NAMES[i],product:s.product,
+      plate:'U'+pick('ABEFG')+pick('EFRX')+pick('XYZAB')+' '+Math.floor(rnd(100,999))+pick('ABCKT'),
+      helmet:s.helmet,status:'online',lat:s.lat,lng:s.lng,rating:+rnd(4.6,5).toFixed(1),
+      wallet:s.wallet,sim:true,trip:null,path:null,
+    }));
+    this.captains.push({id:this.you.captainId,name:'You',product:'boda',plate:'UOR 001A',helmet:'ISH-001',
+      status:'offline',lat:-0.5430,lng:30.1500,rating:5.0,wallet:3500,sim:false,trip:null,path:null,you:true});
+    this.note('Oriwa Host online · Bushenyi–Ishaka · 6 captains');
+  },
+
+  captain(cid){return this.captains.find(c=>c.id===cid)},
+  trip(tid){return this.trips.find(t=>t.id===tid)},
+  activeTripForCaptain(cid){return this.trips.find(t=>t.captain_id===cid &&
+    [STATES.ACCEPTED,STATES.ARRIVED,STATES.IN_PROGRESS].includes(t.status))},
+  openCount(){return this.trips.filter(t=>t.status===STATES.DISPATCHING||t.status===STATES.REQUESTED).length},
+  availCount(product){return this.captains.filter(c=>c.status==='online'&&c.product===product).length},
+  surgeFor(product){return computeSurge(this.openCount()+1,this.availCount(product),this.manualSurge)},
+
+  quote(product,pickup,dropoff){
+    const {distance,duration}=estimateTrip(pickup,dropoff);
+    const surge=this.surgeFor(product);
+    return {product,distance,duration,surge,fare:estimateFare(product,distance,duration,surge)};
+  },
+
+  requestTrip({riderId,riderName,product,pickup,dropoff,paymentMethod='cash',reserveFor}){
+    const {distance,duration}=estimateTrip(pickup,dropoff);
+    const surge=this.surgeFor(product);
+    const trip={id:id('trip_'),rider_id:riderId,rider_name:riderName||'Rider',captain_id:null,product,
+      status:STATES.REQUESTED,payment:paymentMethod,surge,commission:0,pickup,dropoff,
+      distance_m:distance,duration_s:duration,fare:estimateFare(product,distance,duration,surge),
+      requested_at:Date.now(),reserveFor:reserveFor||null,offerIdx:-1,offerQueue:[],offerCapId:null,offerDeadline:0};
+    this.trips.unshift(trip);
+    this.note(`${trip.rider_name} requested ${product} → ${dropoff.label||'drop-off'} (${PAY_META[paymentMethod].n}${surge>1?', surge '+surge+'×':''})`);
+    this.beginDispatch(trip); this.emit();
+    return trip;
+  },
+
+  beginDispatch(trip){
+    let cands=this.captains.filter(c=>c.status==='online'&&c.product===trip.product)
+      .map(c=>({c,d:haversine(c,trip.pickup)})).filter(x=>x.d<=4000)
+      .filter(x=>trip.payment!=='cash' || (x.c.wallet??0)>=WALLET_MIN_CASH)  // cash needs wallet float
+      .sort((a,b)=>a.d-b.d);
+    if(trip.reserveFor) cands=cands.filter(x=>x.c.id===trip.reserveFor).concat(cands.filter(x=>x.c.id!==trip.reserveFor));
+    if(!cands.length){trip.status=STATES.NO_CAPTAINS;this.note(`No ${trip.payment==='cash'?'cash-ready ':''}captains near ${trip.pickup.label||'pickup'}`);return;}
+    trip.status=STATES.DISPATCHING; trip.offerQueue=cands.map(x=>x.c.id); trip.offerIdx=-1;
+    this.offerNext(trip);
+  },
+  offerNext(trip){
+    if(trip.status!==STATES.DISPATCHING) return;
+    trip.offerIdx++;
+    if(trip.offerIdx>=trip.offerQueue.length){trip.status=STATES.NO_CAPTAINS;trip.offerCapId=null;this.emit();return;}
+    const cap=this.captain(trip.offerQueue[trip.offerIdx]);
+    if(!cap||cap.status!=='online') return this.offerNext(trip);
+    trip.offerCapId=cap.id; trip.offerDeadline=Date.now()+12000;
+    this.note(`Offered ${short(trip.id)} → ${cap.name}${cap.you?' (you)':''}`);
+    if(cap.sim){const dwell=rnd(1200,3200);cap._t=setTimeout(()=>{if(trip.offerCapId===cap.id&&trip.status===STATES.DISPATCHING)this.accept(trip.id,cap.id);},dwell);}
+    this.emit();
+  },
+  expireOffers(){const now=Date.now();for(const t of this.trips){
+    if(t.status===STATES.DISPATCHING&&t.offerCapId&&now>t.offerDeadline){this.note(`${short(t.id)} offer timed out`);this.offerNext(t);}}},
+
+  accept(tid,cid){
+    const t=this.trip(tid),c=this.captain(cid);
+    if(!t||t.status!==STATES.DISPATCHING||t.offerCapId!==cid) return {ok:false};
+    t.captain_id=cid;t.status=STATES.ACCEPTED;t.offerCapId=null;c.status='on_trip';c.trip=t.id;
+    setPath(c,c,t.pickup);this.note(`${c.name}${c.you?' (you)':''} accepted ${short(tid)}`);this.emit();return {ok:true};
+  },
+  advance(tid,cid,next){
+    const t=this.trip(tid),c=this.captain(cid);
+    if(!t||t.captain_id!==cid) return {ok:false};
+    const flow={[STATES.ACCEPTED]:STATES.ARRIVED,[STATES.ARRIVED]:STATES.IN_PROGRESS,[STATES.IN_PROGRESS]:STATES.COMPLETED};
+    if(next!==flow[t.status]) return {ok:false};
+    t.status=next;
+    if(next===STATES.IN_PROGRESS){setPath(c,c,t.dropoff);this.note(`${short(tid)} started`);}
+    if(next===STATES.ARRIVED){this.note(`${c.name} arrived for ${short(tid)}`);}
+    if(next===STATES.COMPLETED){
+      c.status='online';c.trip=null;c.path=null;
+      const comm=commissionOn(t.fare);t.commission=comm;
+      if(t.payment==='cash') c.wallet-=comm; else c.wallet+=(t.fare-comm);   // settlement
+      if(c.you) this.earnings += (t.payment==='cash'? (t.fare-comm) : (t.fare-comm));
+      this.note(`${short(tid)} done · ${UGX(t.fare)} · ${PAY_META[t.payment].n} · comm ${UGX(comm)}`);
+    }
+    this.emit();return {ok:true};
+  },
+  cancel(tid,by){const t=this.trip(tid);if(!t)return;const c=t.captain_id?this.captain(t.captain_id):null;
+    t.status=STATES.CANCELLED;t.offerCapId=null;if(c){c.status='online';c.trip=null;c.path=null;}
+    this.note(`${short(tid)} cancelled by ${by}`);this.emit();},
+  topUp(cid,amount){const c=this.captain(cid);if(c){c.wallet+=amount;this.note(`${c.name} topped up ${UGX(amount)} via MoMo`);this.emit();}},
+};
+const short=s=>s.replace('trip_','#');
+
+/* ---------- movement simulation ---------- */
+function setPath(cap,from,to){cap.path={fromLat:from.lat,fromLng:from.lng,toLat:to.lat,toLng:to.lng,p:0};}
+const ease=x=>x<.5?2*x*x:1-(-2*x+2)**2/2;
+function stepCaptains(dt){
+  for(const c of Engine.captains){
+    if(!c.path) continue;
+    const t=Engine.trip(c.trip); if(!t){c.path=null;continue;}
+    const speed=c.product==='car'?0.05:0.045;
+    c.path.p=Math.min(1,c.path.p+speed*dt);const p=c.path;
+    c.lat=p.fromLat+(p.toLat-p.fromLat)*ease(p.p);
+    c.lng=p.fromLng+(p.toLng-p.fromLng)*ease(p.p);
+    if(p.p>=1){c.path=null;
+      if(t.status===STATES.ACCEPTED){Engine.advance(t.id,c.id,STATES.ARRIVED);
+        if(c.sim)c._t=setTimeout(()=>Engine.advance(t.id,c.id,STATES.IN_PROGRESS),rnd(1500,2600));}
+      else if(t.status===STATES.IN_PROGRESS){Engine.advance(t.id,c.id,STATES.COMPLETED);}
+    }
+  }
+}
+let demandTimer=0;
+function ambientDemand(dt){
+  demandTimer-=dt; if(demandTimer>0) return; demandTimer=rnd(5,10);
+  const activeSim=Engine.trips.filter(t=>t.status===STATES.DISPATCHING||
+    ([STATES.ACCEPTED,STATES.ARRIVED,STATES.IN_PROGRESS].includes(t.status)&&t.rider_id!==Engine.you.riderId)).length;
+  if(activeSim>=3) return;
+  if(Engine.captains.filter(c=>c.status==='online').length<2) return;
+  const a=pick(LANDMARKS),b=pick(LANDMARKS.filter(l=>l!==a));
+  Engine.requestTrip({riderId:id('rdr_'),riderName:pick(RIDER_NAMES),product:Math.random()<0.72?'boda':'car',
+    pickup:{lat:a.lat,lng:a.lng,label:a.n},dropoff:{lat:b.lat,lng:b.lng,label:b.n},
+    paymentMethod:pick(['cash','cash','momo','airtel','wallet'])});
+}
+let last=performance.now();
+function loop(now){const dt=Math.min(0.05,(now-last)/1000);last=now;
+  stepCaptains(dt);ambientDemand(dt);Engine.expireOffers();Map.render();updateSurgeChip();requestAnimationFrame(loop);}
+
+/* ============================================================ MAP ============================================================ */
+const SVGNS='http://www.w3.org/2000/svg';
+function el(tag,attrs){const e=document.createElementNS(SVGNS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);return e;}
+function path(points){return points.map(([la,ln])=>{const q=project(la,ln);return q.x.toFixed(1)+','+q.y.toFixed(1)}).join(' ');}
+const Map={
+  built:false,tapHandler:null,
+  build(){
+    const decor=document.getElementById('layer-decor');
+    DECOR.forEach(pts=>decor.appendChild(el('polyline',{points:pts,fill:'none',stroke:'var(--road-ink)','stroke-width':.8,'stroke-opacity':.5,'stroke-linecap':'round'})));
+    const park=document.getElementById('layer-park');
+    PARKS.forEach(pts=>park.appendChild(el('polygon',{points:pts,fill:'var(--park)','fill-opacity':.8})));
+    const roads=document.getElementById('layer-roads');
+    ROADS.forEach(r=>{roads.appendChild(el('polyline',{points:path(r.p),fill:'none',stroke:'var(--road-ink)','stroke-width':3.4,'stroke-linecap':'round','stroke-linejoin':'round'}));
+      roads.appendChild(el('polyline',{points:path(r.p),fill:'none',stroke:'var(--road)','stroke-width':2.2,'stroke-linecap':'round','stroke-linejoin':'round'}));});
+    const rl=document.getElementById('layer-roadlabels');
+    ROADS.forEach(r=>{const m=r.p[Math.floor(r.p.length/2)];const q=project(m[0],m[1]);
+      rl.appendChild(el('text',{x:q.x,y:q.y-1,class:'roadlabel','font-size':2.4,'text-anchor':'middle'})).textContent=r.n;});
+    const lm=document.getElementById('layer-landmarks');
+    LANDMARKS.forEach(l=>{const q=project(l.lat,l.lng);
+      lm.appendChild(el('circle',{cx:q.x,cy:q.y,r:1.1,fill:'var(--ink-3)'}));
+      const tx=el('text',{x:q.x+1.8,y:q.y+1,class:'maplabel','font-size':2.7});tx.textContent=l.n;lm.appendChild(tx);});
+    this.built=true;
+    const svg=document.getElementById('map');
+    svg.addEventListener('click',(ev)=>{if(!this.tapHandler)return;const pt=svg.createSVGPoint();pt.x=ev.clientX;pt.y=ev.clientY;
+      const loc=pt.matrixTransform(svg.getScreenCTM().inverse());this.tapHandler(unproject(loc.x,loc.y),loc);});
+  },
+  render(){
+    if(!this.built)this.build();
+    const g=document.getElementById('layer-markers');const rt=document.getElementById('layer-route');
+    g.textContent='';rt.textContent='';
+    const focus=UI.focusTrip();
+    if(focus&&focus.pickup&&focus.dropoff){
+      const pu=project(focus.pickup.lat,focus.pickup.lng),dp=project(focus.dropoff.lat,focus.dropoff.lng);
+      const cap=focus.captain_id?Engine.captain(focus.captain_id):null;
+      if(cap){const seg=(focus.status===STATES.IN_PROGRESS)?[[cap.lat,cap.lng],[focus.dropoff.lat,focus.dropoff.lng]]
+                    :[[cap.lat,cap.lng],[focus.pickup.lat,focus.pickup.lng],[focus.dropoff.lat,focus.dropoff.lng]];
+        rt.appendChild(el('polyline',{points:path(seg),fill:'none',stroke:'var(--brand)','stroke-width':1.6,'stroke-opacity':.85,'stroke-linecap':'round','stroke-dasharray':'0.1 3','stroke-linejoin':'round'}));
+      }else rt.appendChild(el('polyline',{points:path([[focus.pickup.lat,focus.pickup.lng],[focus.dropoff.lat,focus.dropoff.lng]]),fill:'none',stroke:'var(--ink-3)','stroke-width':1.2,'stroke-opacity':.6,'stroke-dasharray':'2 2'}));
+      rt.appendChild(pin(pu.x,pu.y,'var(--brand)'));rt.appendChild(pin(dp.x,dp.y,'var(--accent)'));
+    }
+    for(const c of Engine.captains){
+      if(c.status==='offline') continue;
+      const q=project(c.lat,c.lng);const featured=focus&&focus.captain_id===c.id;
+      const col=c.you?'var(--you)':(c.status==='on_trip'?'var(--brand-2)':'var(--brand)');
+      if(featured){const pulse=el('circle',{cx:q.x,cy:q.y,r:3,fill:col,'fill-opacity':.35,class:'pulse'});pulse.style.animation='pulse 1.8s ease-out infinite';g.appendChild(pulse);}
+      const grp=el('g',{transform:`translate(${q.x} ${q.y})`,style:'color:#fff'});
+      grp.appendChild(el('circle',{r:3.3,fill:col,stroke:'var(--surface)','stroke-width':.9}));
+      grp.appendChild(el('use',{href:'#ic-'+c.product,x:-2.4,y:-2.4,width:4.8,height:4.8}));
+      g.appendChild(grp);
+    }
+  }
+};
+function pin(x,y,color){const g=el('g',{transform:`translate(${x} ${y})`});
+  g.appendChild(el('path',{d:'M0 0 C-3.2 -4 -3.2 -8 0 -8 C3.2 -8 3.2 -4 0 0 Z',fill:color,stroke:'var(--surface)','stroke-width':.7}));
+  g.appendChild(el('circle',{cx:0,cy:-5.4,r:1.5,fill:'var(--surface)'}));return g;}
+
+/* ============================================================ UI ============================================================ */
+const sheet=document.getElementById('sheet');
+const statusText=document.getElementById('statusText'),statusChip=document.getElementById('statusChip');
+const surgeChip=document.getElementById('surgeChip'),surgeText=document.getElementById('surgeText');
+const toastEl=document.getElementById('toast');let toastTimer;
+function toast(m){toastEl.textContent=m;toastEl.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>toastEl.classList.remove('show'),2200);}
+function setStatus(t,k){statusText.textContent=t;statusChip.className='chip'+(k?' '+k:'');}
+function updateSurgeChip(){const s=Engine.surgeFor(UI.product||'boda');
+  if(s>1){surgeChip.hidden=false;surgeText.textContent=`Surge ${s}×`+(Engine.manualSurge!=null?' (host)':'');}else surgeChip.hidden=true;}
+const avatarColors=['#0e4d3a','#b5651d','#2b6cb0','#7b341e','#2f855a','#6b46c1','#975a16','#285e61'];
+function initials(n){return n.split(' ').map(w=>w[0]).slice(0,2).join('').toUpperCase();}
+function avColor(id){let h=0;for(const ch of id)h=(h*31+ch.charCodeAt(0))>>>0;return avatarColors[h%avatarColors.length];}
+function esc(s){return (s||'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
+
+const UI={
+  mode:'rider',product:'boda',payment:'cash',pickup:null,dropoff:null,riderTrip:null,
+  onDuty:false,check:{jacket:false,helmet:false,spare:false},
+
+  focusTrip(){
+    if(this.mode==='rider') return this.riderTrip?Engine.trip(this.riderTrip):(this.pickup&&this.dropoff?{pickup:this.pickup,dropoff:this.dropoff,status:'preview',captain_id:null}:null);
+    if(this.mode==='captain'){const t=Engine.activeTripForCaptain(Engine.you.captainId);if(t)return t;
+      return Engine.trips.find(t=>t.status===STATES.DISPATCHING&&t.offerCapId===Engine.you.captainId)||null;}
+    return null;
+  },
+  setMode(m){this.mode=m;document.querySelectorAll('.seg [data-mode]').forEach(b=>b.setAttribute('aria-selected',b.dataset.mode===m));
+    Map.tapHandler=(m==='rider')?(geo)=>this.setDropoff(geo):null;this.render();},
+  render(){this.mode==='rider'?this.renderRider():this.mode==='captain'?this.renderCaptain():this.renderHost();},
+
+  /* ---------- RIDES ---------- */
+  setDropoff(geo){let best=null,bd=1e9;for(const l of LANDMARKS){const d=haversine(geo,l);if(d<bd){bd=d;best=l;}}
+    this.dropoff=bd<400?{lat:best.lat,lng:best.lng,label:best.n}:{lat:geo.lat,lng:geo.lng,label:'Dropped pin'};
+    if(!this.riderTrip)this.renderRider();},
+  payChip(p){const m=PAY_META[p];return `<button class="pay" data-pay="${p}" aria-pressed="${this.payment===p}"><span class="g" style="background:${m.c}">${m.n[0]}</span>${m.n}</button>`;},
+  renderRider(){
+    const S=sheet;const t=this.riderTrip?Engine.trip(this.riderTrip):null;
+    if(!t){
+      setStatus('Pickup: Ishaka Town','');
+      const qb=this.dropoff?Engine.quote('boda',this.pickup,this.dropoff):null;
+      const qc=this.dropoff?Engine.quote('car',this.pickup,this.dropoff):null;
+      const q=this.product==='car'?qc:qb;
+      S.innerHTML=`<div class="grab"></div>
+        <h2>Where to?</h2>
+        <div class="field"><span class="pin a"></span><div class="txt"><div class="lbl">Pickup</div><div class="val">${esc(this.pickup.label)}</div></div></div>
+        <div class="field"><span class="pin b"></span><div class="txt"><div class="lbl">Drop-off</div><div class="val">${this.dropoff?esc(this.dropoff.label):'Tap the map to choose'}</div></div></div>
+        <div class="prods">
+          <div class="prod" data-p="boda" aria-pressed="${this.product==='boda'}"><div class="ic"><svg viewBox="0 0 24 24" width="20" height="20" style="color:var(--brand)"><use href="#ic-boda"/></svg></div>
+            <div><div class="nm">Boda</div><div class="pc">1–2 min</div></div><div class="fare">${qb?UGX(qb.fare):'—'}<small>${qb?Math.round(qb.duration/60)+' min':''}</small></div></div>
+          <div class="prod" data-p="car" aria-pressed="${this.product==='car'}"><div class="ic"><svg viewBox="0 0 24 24" width="20" height="20" style="color:var(--brand)"><use href="#ic-car"/></svg></div>
+            <div><div class="nm">Car</div><div class="pc">3–6 min</div></div><div class="fare">${qc?UGX(qc.fare):'—'}<small>${qc?Math.round(qc.duration/60)+' min':''}</small></div></div>
+        </div>
+        <div><div class="lbl" style="font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);font-weight:600;margin-bottom:6px">Payment</div>
+          <div class="pays">${['cash','momo','airtel','wallet'].map(p=>this.payChip(p)).join('')}</div></div>
+        ${q&&q.surge>1?`<p class="notew">⚡ Surge ${q.surge}× — high demand right now.</p>`:''}
+        <button class="btn" id="reqBtn" ${this.dropoff?'':'disabled'}>${this.dropoff?('Request '+this.product+' · '+UGX(q.fare)):'Set a drop-off first'}</button>
+        <p class="muted-note">Live fares from the Oriwa rate engine (UGX). Pay cash or mobile money.</p>`;
+      S.querySelectorAll('.prod').forEach(p=>p.onclick=()=>{this.product=p.dataset.p;this.renderRider();});
+      S.querySelectorAll('.pay').forEach(p=>p.onclick=()=>{this.payment=p.dataset.pay;this.renderRider();});
+      const rb=S.querySelector('#reqBtn');if(rb&&this.dropoff)rb.onclick=()=>this.request();
+      return;
+    }
+    const cap=t.captain_id?Engine.captain(t.captain_id):null;
+    const stepIndex={dispatching:0,accepted:1,arrived:2,in_progress:3,completed:4}[t.status]??0;
+    setStatus(t.status===STATES.DISPATCHING?'Finding you a captain…':
+      t.status===STATES.ACCEPTED?cap.name+' is on the way':
+      t.status===STATES.ARRIVED?cap.name+' has arrived':
+      t.status===STATES.IN_PROGRESS?'On trip to '+t.dropoff.label:
+      t.status===STATES.COMPLETED?'Trip complete':
+      t.status===STATES.NO_CAPTAINS?'No captains available':'Trip cancelled',
+      t.status===STATES.DISPATCHING?'warn':t.status===STATES.CANCELLED?'muted':'');
+    let body='<div class="grab"></div>';
+    if(t.status===STATES.DISPATCHING){
+      body+=`<h2>Finding your ${t.product}…</h2><p class="sub">Matching you with the nearest captains around ${esc(t.pickup.label)}. Paying by ${PAY_META[t.payment].n}.</p>
+        <div class="steps"><div class="s acc"></div><div class="s"></div><div class="s"></div><div class="s"></div></div>
+        <button class="btn bad" id="cx">Cancel request</button>`;
+    }else if(t.status===STATES.NO_CAPTAINS||t.status===STATES.CANCELLED){
+      body+=`<h2>${t.status===STATES.CANCELLED?'Trip cancelled':'No captains nearby'}</h2>
+        <p class="sub">${t.status===STATES.CANCELLED?'Your request was cancelled.':'All nearby captains are busy. Try again shortly.'}</p>
+        <button class="btn" id="again">Book another ride</button>`;
+    }else if(t.status===STATES.COMPLETED){
+      body+=`<h2>You've arrived 🎉</h2>
+        <div class="capcard"><div class="avatar" style="background:${avColor(cap.id)}">${initials(cap.name)}</div>
+          <div><div class="nm">${esc(cap.name)}</div><div class="meta"><span class="pill plate">${esc(cap.plate)}</span></div></div>
+          <div style="margin-left:auto;text-align:right"><div class="nm">${UGX(t.fare)}</div><div class="meta" style="justify-content:flex-end">${PAY_META[t.payment].n}</div></div></div>
+        <p class="sub" style="text-align:center">How was your trip with ${esc(cap.name.split(' ')[0])}?</p>
+        <div class="rate" id="rate">${[1,2,3,4,5].map(i=>`<button data-v="${i}">★</button>`).join('')}</div>
+        <button class="btn" id="again">Book another ride</button>`;
+    }else{
+      const etaMin=Math.max(1,Math.round((t.status===STATES.IN_PROGRESS?t.duration_s:estimateTrip(cap,t.pickup).duration)/60));
+      const head=t.status===STATES.ACCEPTED?`${esc(cap.name.split(' ')[0])} is ${etaMin} min away`:t.status===STATES.ARRIVED?`${esc(cap.name.split(' ')[0])} is here`:`On your way — ${etaMin} min to go`;
+      body+=`<h2>${head}</h2>
+        <div class="steps"><div class="s on"></div><div class="s ${stepIndex>=2?'on':''}"></div><div class="s ${stepIndex>=3?'on':''}"></div><div class="s ${stepIndex>=4?'on':''}"></div></div>
+        <div class="capcard"><div class="avatar" style="background:${avColor(cap.id)}">${initials(cap.name)}</div>
+          <div><div class="nm">${esc(cap.name)}</div><div class="meta"><span class="star">★</span>${cap.rating.toFixed(1)} <span class="pill plate">${esc(cap.plate)}</span>${cap.helmet?`<span class="pill helmet">⛑ ${esc(cap.helmet)}</span>`:''}</div></div>
+          <div style="margin-left:auto;text-align:right"><div class="nm">${UGX(t.fare)}</div><div class="meta" style="justify-content:flex-end">${PAY_META[t.payment].n}</div></div></div>
+        <div class="field"><span class="pin b"></span><div class="txt"><div class="lbl">${t.status===STATES.IN_PROGRESS?'Heading to':'Drop-off'}</div><div class="val">${esc(t.dropoff.label)}</div></div></div>
+        ${t.status!==STATES.IN_PROGRESS?'<button class="btn bad" id="cx">Cancel trip</button>':''}`;
+    }
+    S.innerHTML=body;
+    const cx=S.querySelector('#cx');if(cx)cx.onclick=()=>Engine.cancel(t.id,'rider');
+    const ag=S.querySelector('#again');if(ag)ag.onclick=()=>{this.riderTrip=null;this.dropoff=null;this.renderRider();};
+    const rate=S.querySelector('#rate');if(rate)rate.querySelectorAll('button').forEach(b=>b.onclick=()=>{const v=+b.dataset.v;rate.querySelectorAll('button').forEach((x,i)=>x.classList.toggle('on',i<v));toast('Thanks for rating — '+v+'★');});
+  },
+  request(){
+    const cands=Engine.captains.filter(c=>c.status==='online'&&c.product===this.product
+        &&(this.payment!=='cash'||(c.wallet??0)>=WALLET_MIN_CASH))
+      .map(c=>({c,d:haversine(c,this.pickup)})).sort((a,b)=>a.d-b.d);
+    const reserveFor=cands[0]?cands[0].c.id:null;
+    const t=Engine.requestTrip({riderId:Engine.you.riderId,riderName:'You',product:this.product,
+      pickup:this.pickup,dropoff:this.dropoff,paymentMethod:this.payment,reserveFor});
+    this.riderTrip=t.id;this.renderRider();
+  },
+
+  /* ---------- CAPTAIN ---------- */
+  renderCaptain(){
+    const S=sheet;const me=Engine.captain(Engine.you.captainId);
+    const active=Engine.activeTripForCaptain(me.id);
+    const offer=Engine.trips.find(t=>t.status===STATES.DISPATCHING&&t.offerCapId===me.id);
+    const canCash=me.wallet>=WALLET_MIN_CASH;
+
+    if(!this.onDuty){
+      setStatus('You are offline','muted');
+      const all=this.check.jacket&&this.check.helmet&&this.check.spare;
+      S.innerHTML=`<div class="grab"></div><h2>Daily safety check</h2>
+        <p class="sub">Confirm your gear before going online. Oriwa captains must carry a spare passenger helmet.</p>
+        <div class="check">
+          ${this.chk('jacket','Reflective jacket on')}
+          ${this.chk('helmet','Primary helmet secure')}
+          ${this.chk('spare','Spare passenger helmet')}
+        </div>
+        <div class="wallet"><div><div class="lbl" style="font-size:10px;text-transform:uppercase;color:var(--ink-3);font-weight:700">Wallet float</div><div class="v">${UGX(me.wallet)}</div></div>
+          <button class="btn accent" id="top" style="width:auto;padding:10px 14px">Top up</button></div>
+        ${!canCash?`<p class="notew">⚠ Below ${UGX(WALLET_MIN_CASH)} — you can accept mobile-money rides but not cash until you top up.</p>`:''}
+        <button class="btn accent" id="go" ${all?'':'disabled'}>${all?'Go online':'Complete the checklist'}</button>`;
+      S.querySelectorAll('.chk').forEach(c=>c.onclick=()=>{this.check[c.dataset.k]=!this.check[c.dataset.k];this.renderCaptain();});
+      S.querySelector('#top').onclick=()=>{Engine.topUp(me.id,5000);toast('Wallet topped up +UGX 5,000');this.renderCaptain();};
+      const go=S.querySelector('#go');if(go&&all)go.onclick=()=>{this.onDuty=true;me.status='online';Engine.note('You went online');this.renderCaptain();};
+      return;
+    }
+    if(offer){
+      setStatus('New request!','warn');const pickMin=Math.max(1,Math.round(estimateTrip(me,offer.pickup).duration/60));
+      S.innerHTML=`<div class="grab"></div><h2>New ${offer.product} request</h2>
+        <div class="offer">
+          <div class="row spread"><div><div class="nm" style="font-weight:700">${UGX(offer.fare)}</div><div class="sub">${(offer.distance_m/1000).toFixed(1)} km · ~${Math.round(offer.duration_s/60)} min · ${PAY_META[offer.payment].n}${offer.surge>1?' · surge '+offer.surge+'×':''}</div></div>
+            <div style="text-align:right"><div class="nm" style="font-weight:700">${pickMin} min</div><div class="sub">to pickup</div></div></div>
+          <div class="field" style="background:var(--surface)"><span class="pin a"></span><div class="txt"><div class="lbl">Pickup</div><div class="val">${esc(offer.pickup.label)}</div></div></div>
+          <div class="field" style="background:var(--surface)"><span class="pin b"></span><div class="txt"><div class="lbl">Drop-off</div><div class="val">${esc(offer.dropoff.label)}</div></div></div>
+          <div class="cdbar"><i id="cd"></i></div>
+          <div class="row"><button class="btn ghost" id="decline" style="flex:1">Decline</button><button class="btn accent" id="acc" style="flex:2">Accept</button></div>
+        </div>`;
+      const cd=S.querySelector('#cd');const tick=()=>{const left=Math.max(0,offer.offerDeadline-Date.now());if(cd)cd.style.width=(left/12000*100)+'%';};
+      tick();this._cd&&clearInterval(this._cd);this._cd=setInterval(()=>{tick();if(!Engine.trips.includes(offer)||offer.offerCapId!==me.id)clearInterval(this._cd);},200);
+      S.querySelector('#acc').onclick=()=>{clearInterval(this._cd);Engine.accept(offer.id,me.id);toast('Accepted — navigate to pickup');};
+      S.querySelector('#decline').onclick=()=>{clearInterval(this._cd);Engine.note('You declined '+short(offer.id));Engine.offerNext(offer);this.renderCaptain();};
+      return;
+    }
+    if(active){const t=active;setStatus('On a trip','');
+      const stage={accepted:['Driving to pickup',"I've arrived",STATES.ARRIVED],arrived:['At pickup','Start trip',STATES.IN_PROGRESS],in_progress:['Trip in progress','Complete trip',STATES.COMPLETED]}[t.status];
+      S.innerHTML=`<div class="grab"></div><h2>${stage[0]}</h2>
+        <div class="capcard"><div class="avatar" style="background:${avColor(t.rider_id)}">${initials(t.rider_name)}</div>
+          <div><div class="nm">${esc(t.rider_name)}</div><div class="meta">${t.product} · ${(t.distance_m/1000).toFixed(1)} km · ${PAY_META[t.payment].n}</div></div>
+          <div style="margin-left:auto;text-align:right"><div class="nm">${UGX(t.fare)}</div><div class="meta" style="justify-content:flex-end">fare</div></div></div>
+        <div class="field"><span class="pin ${t.status==='in_progress'?'b':'a'}"></span><div class="txt"><div class="lbl">${t.status==='in_progress'?'Drop-off':'Pickup'}</div><div class="val">${esc(t.status==='in_progress'?t.dropoff.label:t.pickup.label)}</div></div></div>
+        <button class="btn" id="adv">${stage[1]}</button>`;
+      S.querySelector('#adv').onclick=()=>{const r=Engine.advance(t.id,me.id,stage[2]);if(r.ok&&stage[2]==='completed')toast('Trip complete · '+UGX(t.fare));this.renderCaptain();};
+      return;
+    }
+    setStatus('Online · waiting for requests','');
+    S.innerHTML=`<div class="grab"></div><h2>You're online</h2>
+      <p class="sub">Stay near ${esc(pick(LANDMARKS).n)} for more requests. You'll get the nearest trip automatically.</p>
+      <div class="wallet"><div><div class="lbl" style="font-size:10px;text-transform:uppercase;color:var(--ink-3);font-weight:700">Wallet float</div><div class="v">${UGX(me.wallet)}</div></div>
+        <button class="btn accent" id="top" style="width:auto;padding:10px 14px">Top up</button></div>
+      ${!canCash?`<p class="notew">⚠ Below ${UGX(WALLET_MIN_CASH)} — cash rides are paused until you top up.</p>`:''}
+      <div class="stats">
+        <div class="stat"><div class="v tnum">${Engine.earnings.toLocaleString()}</div><div class="k">Earned (UGX)</div></div>
+        <div class="stat"><div class="v tnum">${me.rating.toFixed(1)}</div><div class="k">Rating</div></div>
+        <div class="stat"><div class="v tnum">${Engine.trips.filter(t=>t.captain_id===me.id&&t.status==='completed').length}</div><div class="k">Trips</div></div>
+      </div>
+      <button class="btn ghost" id="off">Go offline</button>`;
+    S.querySelector('#top').onclick=()=>{Engine.topUp(me.id,5000);toast('Wallet topped up +UGX 5,000');this.renderCaptain();};
+    S.querySelector('#off').onclick=()=>{this.onDuty=false;me.status='offline';Engine.note('You went offline');this.renderCaptain();};
+  },
+  chk(k,label){return `<div class="chk" data-k="${k}" aria-checked="${this.check[k]}"><span class="box">✓</span>${label}</div>`;},
+
+  /* ---------- HOST ---------- */
+  renderHost(){
+    const S=sheet;setStatus('Operations centre · live','');
+    const online=Engine.captains.filter(c=>c.status==='online').length;
+    const onTrip=Engine.captains.filter(c=>c.status==='on_trip').length;
+    const live=Engine.trips.filter(t=>[STATES.DISPATCHING,STATES.ACCEPTED,STATES.ARRIVED,STATES.IN_PROGRESS].includes(t.status));
+    const done=Engine.trips.filter(t=>t.status==='completed');
+    const commission=done.reduce((s,t)=>s+(t.commission||0),0);
+    const surgeB=Engine.surgeFor('boda');
+    S.innerHTML=`<div class="grab"></div>
+      <div class="row spread"><h2>Oriwa Host</h2><span class="pill" style="background:color-mix(in srgb,var(--good) 16%,var(--surface));color:var(--good)">● Bushenyi–Ishaka</span></div>
+      <div class="stats">
+        <div class="stat"><div class="v tnum">${online+onTrip}</div><div class="k">Captains on</div></div>
+        <div class="stat"><div class="v tnum">${live.length}</div><div class="k">Active trips</div></div>
+        <div class="stat"><div class="v tnum">${UGX(commission).replace('UGX ','')}</div><div class="k">Commission</div></div>
+      </div>
+      <div class="field" style="justify-content:space-between">
+        <div class="txt"><div class="lbl">Rate control · surge</div><div class="val">${surgeB}× ${Engine.manualSurge!=null?'(forced)':'(demand)'}</div></div>
+        <div class="row" style="gap:6px">
+          <button class="pay" data-surge="auto" aria-pressed="${Engine.manualSurge==null}">Auto</button>
+          <button class="pay" data-surge="1.5" aria-pressed="${Engine.manualSurge===1.5}">1.5×</button>
+          <button class="pay" data-surge="2" aria-pressed="${Engine.manualSurge===2}">2×</button>
+        </div>
+      </div>
+      <div class="seg-sub" role="tablist">
+        <button data-h="trips" aria-selected="true">Trips</button>
+        <button data-h="fleet" aria-selected="false">Fleet</button>
+        <button data-h="log" aria-selected="false">Dispatch log</button>
+      </div>
+      <div id="hostBody"></div>`;
+    S.querySelectorAll('[data-surge]').forEach(b=>b.onclick=()=>{const v=b.dataset.surge;Engine.manualSurge=v==='auto'?null:+v;
+      Engine.note(v==='auto'?'Host set surge to AUTO (demand-based)':`Host forced surge ${v}×`);this.renderHost();});
+    const body=S.querySelector('#hostBody');const view=this._hostView||'trips';
+    S.querySelectorAll('.seg-sub button').forEach(b=>{b.setAttribute('aria-selected',b.dataset.h===view);b.onclick=()=>{this._hostView=b.dataset.h;this.renderHost();};});
+    if(view==='trips'){
+      body.innerHTML=`<div class="list">${Engine.trips.slice(0,14).map(t=>{const cap=t.captain_id?Engine.captain(t.captain_id):null;
+        return `<div class="li"><span>${short(t.id)}</span><span style="color:var(--ink-2);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(t.pickup.label)}→${esc(t.dropoff.label)} · ${PAY_META[t.payment].n}${t.surge>1?' '+t.surge+'×':''}${cap?' · '+esc(cap.name.split(' ')[0]):''}</span><span class="st ${t.status}">${t.status.replace('_',' ')}</span></div>`;}).join('')||'<p class="sub">No trips yet.</p>'}</div>`;
+    }else if(view==='fleet'){
+      body.innerHTML=`<div class="list">${Engine.captains.filter(c=>c.status!=='offline'||c.you).map(c=>`<div class="li">
+        <span class="avatar" style="width:26px;height:26px;font-size:11px;background:${avColor(c.id)}">${initials(c.name)}</span>
+        <span>${esc(c.name)}${c.you?' <b style="color:var(--accent)">(you)</b>':''} <span style="color:var(--ink-3)">· ${c.product} · ${UGX(c.wallet)}</span></span>
+        <span class="st ${c.status}">${c.status.replace('_',' ')}</span></div>`).join('')}</div>`;
+    }else{
+      body.innerHTML=`<div class="log">${Engine.log.slice(0,30).map(l=>`<div class="logline"><span class="t">${new Date(l.t).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit'})}</span><span>${esc(l.msg)}</span></div>`).join('')}</div>`;
+    }
+  },
+};
+
+/* ---------- wire up ---------- */
+document.querySelectorAll('.seg [data-mode]').forEach(b=>b.onclick=()=>UI.setMode(b.dataset.mode));
+document.getElementById('themeBtn').onclick=()=>{const r=document.documentElement;
+  const cur=r.getAttribute('data-theme')||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');
+  r.setAttribute('data-theme',cur==='dark'?'light':'dark');};
+Engine.on(()=>{if(!document.hidden)UI.render();});
+const hint=document.getElementById('hint');let seen=false;try{seen=localStorage.getItem('oriwa_seen2')==='1';}catch(e){}
+if(!seen)hint.hidden=false;
+document.getElementById('hintOk').onclick=()=>{hint.hidden=true;try{localStorage.setItem('oriwa_seen2','1');}catch(e){}};
+
+Engine.init();
+UI.pickup={lat:-0.5440,lng:30.1375,label:'Ishaka Town'};
+UI.setMode('rider');
+Map.build();Map.render();
+requestAnimationFrame(loop);
+</script>
