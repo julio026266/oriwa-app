@@ -317,8 +317,14 @@ class _RiderHomeState extends State<RiderHome> {
       Text('${formatUgx(t.fare)} · ${t.paymentMethod.label}${t.surge > 1 ? ' · surge ${t.surge}×' : ''}'
           '${t.paymentMethod.isMobileMoney ? ' · ${t.isPaid ? 'paid' : t.paymentStatus}' : ''}',
           style: TextStyle(color: Colors.grey[700], fontWeight: FontWeight.w600)),
-      if (t.status == TripStatus.dispatching) const Padding(
-        padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator(color: kAccent)),
+      if (t.status == TripStatus.dispatching) ...[
+        Padding(padding: const EdgeInsets.only(top: 8), child: Text(
+          t.offerCaptainId == null
+              ? 'Your request is open to every Oriwa captain — the first to pick it takes your trip.'
+              : 'Offering your trip to the next available captain…',
+          style: TextStyle(color: Colors.grey[700]))),
+        const Padding(padding: EdgeInsets.only(top: 10), child: LinearProgressIndicator(color: kAccent)),
+      ],
       if (c != null && (!t.status.isOver || t.status == TripStatus.completed)) Padding(
         padding: const EdgeInsets.only(top: 12),
         child: Row(children: [

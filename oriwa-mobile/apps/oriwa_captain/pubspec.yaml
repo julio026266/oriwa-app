@@ -11,6 +11,7 @@ dependencies:
     sdk: flutter
   oriwa_core:
     path: ../../packages/oriwa_core
+  image_picker: ^1.1.2
 
 dev_dependencies:
   flutter_lints: ^4.0.0

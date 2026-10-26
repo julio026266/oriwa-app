@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'models.dart';
@@ -112,6 +113,43 @@ class OriwaApi {
   Future<void> declineTrip(String tripId) => _rpc('decline_trip', {'p_trip': tripId});
   Future<void> advanceTrip(String tripId, TripStatus next) =>
       _rpc('advance_trip', {'p_trip': tripId, 'p_next': next.wire});
+
+  // KYC documents: photos go to the private `captain-docs` bucket under <captainId>/.
+  static const docsBucket = 'captain-docs';
+
+  Future<void> uploadDocument(String captainId, DocType type, Uint8List bytes, {String contentType = 'image/jpeg'}) async {
+    final ext = contentType == 'image/png' ? 'png' : contentType == 'image/webp' ? 'webp' : 'jpg';
+    final path = '$captainId/${type.wire}.$ext';
+    try {
+      await db.storage.from(docsBucket).uploadBinary(path, bytes,
+          fileOptions: FileOptions(upsert: true, contentType: contentType));
+    } on StorageException catch (e) {
+      throw OriwaException('Photo upload failed: ${e.message}');
+    }
+    await _rpc('captain_add_document', {'p_doc_type': type.wire, 'p_path': path});
+  }
+
+  /// doc_type → storage path for this captain's uploaded documents.
+  Future<Map<DocType, String>> myDocuments(String captainId) async {
+    final rows = await db.from('captain_documents').select('doc_type, path').eq('captain_id', captainId);
+    final out = <DocType, String>{};
+    for (final r in rows) {
+      final t = DocType.parse(r['doc_type'] as String);
+      if (t != null) out[t] = r['path'] as String;
+    }
+    return out;
+  }
+
+  /// Short-lived link to view a private document (captain's own, or any for Host admins).
+  Future<String> documentUrl(String path) => db.storage.from(docsBucket).createSignedUrl(path, 600);
+
+  /// Waiting requests any idle captain may pick, nearest first.
+  Future<List<OpenTrip>> openTrips() async {
+    final rows = await _rpc('captain_open_trips');
+    return [for (final r in (rows as List)) OpenTrip.fromRow(Map<String, dynamic>.from(r as Map))];
+  }
+
+  Future<void> claimTrip(String tripId) => _rpc('claim_trip', {'p_trip': tripId});
 
   Future<String> topUp(int amount, String network, String phone) async =>
       (await _invoke('momo-collect', {'purpose': 'topup', 'amount': amount, 'network': network, 'phone': phone}))['message']

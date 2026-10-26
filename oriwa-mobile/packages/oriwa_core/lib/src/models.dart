@@ -179,6 +179,49 @@ class Quote {
   int get minutes => (durationS / 60).round();
 }
 
+/// The four KYC photos Oriwa Host needs before approving a captain.
+enum DocType {
+  drivingLicence('driving_licence', 'Driving licence', 'Photo of the front of your driving permit'),
+  nationalId('national_id', 'National ID', 'Photo of the front of your National ID'),
+  vehicleOutside('vehicle_outside', 'Vehicle — outside', 'Whole vehicle with the number plate visible'),
+  vehicleInside('vehicle_inside', 'Vehicle — inside', 'Seat / cabin, clean and in good condition');
+
+  const DocType(this.wire, this.label, this.hint);
+  final String wire, label, hint;
+
+  static DocType? parse(String s) {
+    for (final d in DocType.values) {
+      if (d.wire == s) return d;
+    }
+    return null;
+  }
+}
+
+/// A waiting request on the open board (no rider name — privacy).
+class OpenTrip {
+  final String id, product;
+  final PaymentMethod paymentMethod;
+  final int fare, distanceM, waitingS;
+  final int? awayM;
+  final String? pickupLabel, dropoffLabel, zone;
+
+  const OpenTrip({required this.id, required this.product, required this.paymentMethod, required this.fare,
+      required this.distanceM, required this.waitingS, this.awayM, this.pickupLabel, this.dropoffLabel, this.zone});
+
+  factory OpenTrip.fromRow(Map<String, dynamic> r) => OpenTrip(
+        id: r['id'] as String,
+        product: r['product'] as String,
+        paymentMethod: PaymentMethod.parse(r['payment_method'] as String?),
+        fare: _i(r['fare']), distanceM: _i(r['distance_m']), waitingS: _i(r['waiting_s']),
+        awayM: r['away_m'] == null ? null : _i(r['away_m']),
+        pickupLabel: r['pickup_label'] as String?, dropoffLabel: r['dropoff_label'] as String?,
+        zone: r['zone'] as String?,
+      );
+
+  String get awayLabel => awayM == null ? '' : awayM! < 1000 ? '$awayM m away' : '${(awayM! / 1000).toStringAsFixed(1)} km away';
+  String get waitingLabel => waitingS < 60 ? 'just now' : 'waiting ${waitingS ~/ 60} min';
+}
+
 /// Minimum float a captain needs to accept cash rides (matches settings.wallet_min_cash).
 const kWalletMinCash = 5000;
 

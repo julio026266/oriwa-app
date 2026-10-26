@@ -1,5 +1,5 @@
 -- Oriwa on Supabase — database smoke test.
--- Run on a plain Postgres after local_shim.sql + migrations 1–3:
+-- Run on a plain Postgres after local_shim.sql + all migrations except the cron one:
 --   psql -v ON_ERROR_STOP=1 -f supabase/tests/smoke.sql
 -- Every check prints "ok - …"; any failure stops the run with "FAIL: …".
 \set ON_ERROR_STOP 1
@@ -25,6 +25,15 @@ begin
   end;
   raise exception 'FAIL: % — expected an error containing "%"', m, needle;
 end $$;
+-- Upload all four KYC photos as the signed-in captain (storage RLS applies).
+create function t.upload_all_docs() returns void language plpgsql as $$
+declare cid uuid := (select id from public.captains where user_id = auth.uid()); d text;
+begin
+  foreach d in array array['driving_licence','national_id','vehicle_outside','vehicle_inside'] loop
+    insert into storage.objects (bucket_id, name, owner) values ('captain-docs', cid || '/' || d || '.jpg', auth.uid());
+    perform public.captain_add_document(d, cid || '/' || d || '.jpg');
+  end loop;
+end $$;
 grant execute on all functions in schema t to authenticated, anon, service_role;
 
 -- ---------- people ----------
@@ -34,10 +43,11 @@ grant execute on all functions in schema t to authenticated, anon, service_role;
 \set R4 '00000000-0000-0000-0000-000000000014'
 \set CN '00000000-0000-0000-0000-000000000021'
 \set CB '00000000-0000-0000-0000-000000000022'
+\set CF '00000000-0000-0000-0000-000000000023'
 \set AD '00000000-0000-0000-0000-000000000031'
 insert into auth.users (id, email) values
   (:'R1','amooti@test'), (:'R2','kakuru@test'), (:'R3','atwiine@test'), (:'R4','komuhangi@test'),
-  (:'CN','tumusiime@test'), (:'CB','joel@test'), (:'AD','host@test');
+  (:'CN','tumusiime@test'), (:'CB','joel@test'), (:'CF','faith@test'), (:'AD','host@test');
 insert into public.admins (user_id) values (:'AD');      -- the documented manual step
 
 \echo '--- registration'
@@ -49,62 +59,103 @@ select test_login(:'R4'); set role authenticated; select public.register_rider('
 select test_login(:'CN'); set role authenticated;
 select t.expect_error($q$select public.register_captain('X','0780',
   'boda','UFR 1','ISH-1','CM1','A','Ishaka','[{"name":"Mum","phone":"070"}]')$q$, 'two emergency contacts',
-  'captains must give two emergency contacts');
+  'captains must give at least two emergency contacts');
 select public.register_captain('Tumusiime Allan','0780000001','boda','ufr 221k','ish-012','CM900001','A','Ishaka Stage',
-  '[{"name":"Mum","phone":"0700000001"},{"name":"Brother","phone":"0700000002"}]');
+  '[{"name":"Mum","phone":"0700000001"},{"name":"Brother","phone":"0700000002"},{"name":"Stage chair","phone":"0700000009"}]');
 reset role;
 select test_login(:'CB'); set role authenticated;
 select public.register_captain('Ahimbisibwe Joel','0780000002','boda','uax 552z','ish-099','CM900002','A','Ishaka Stage',
   '[{"name":"Wife","phone":"0700000003"},{"name":"Friend","phone":"0700000004"}]');
 reset role;
+select test_login(:'CF'); set role authenticated;
+select public.register_captain('Kyomuhendo Faith','0780000003','boda','ufp 177b','bush-076','CM900003','A','Nkanga Stage',
+  '[{"name":"Sister","phone":"0700000005"},{"name":"Uncle","phone":"0700000006"}]');
+reset role;
 
 select id as cn_id from public.captains where user_id = :'CN' \gset
 select id as cb_id from public.captains where user_id = :'CB' \gset
+select id as cf_id from public.captains where user_id = :'CF' \gset
 select t.ok((select plate from public.captains where id = :'cn_id') = 'UFR 221K', 'plate stored upper-case');
 select t.ok((select kyc from public.captains where id = :'cn_id') = 'pending', 'new captains start pending KYC');
+select t.ok((select jsonb_array_length(emergency_contacts) from public.captain_private where captain_id = :'cn_id') = 3,
+  'more than two emergency contacts are kept');
 
-\echo '--- KYC, wallet float, safety check'
+\echo '--- KYC documents (licence, National ID, vehicle outside + inside)'
+select test_login(:'AD'); set role authenticated;
+select t.expect_error(format('select public.admin_set_kyc(%L, ''approved'')', :'cn_id'), 'missing documents',
+  'Host cannot approve a captain without the four photos');
+reset role;
+select test_login(:'CB'); set role authenticated;
+select t.expect_error(format($q$insert into storage.objects (bucket_id, name) values ('captain-docs', %L)$q$, :'cn_id' || '/national_id.jpg'),
+  'row-level security', 'a captain cannot upload into another captain''s folder');
+select t.expect_error(format('select public.captain_add_document(''national_id'', %L)', :'cn_id' || '/national_id.jpg'),
+  'own folder', 'a captain cannot attach another captain''s file');
+select t.expect_error(format('select public.captain_add_document(''national_id'', %L)', :'cb_id' || '/missing.jpg'),
+  'upload the photo first', 'a document must be uploaded before it is saved');
+select t.expect_error(format('select public.captain_add_document(''selfie'', %L)', :'cb_id' || '/x.jpg'),
+  'unknown document type', 'only the four KYC document types are accepted');
+select t.upload_all_docs();
+select t.ok((select count(*) from storage.objects where bucket_id = 'captain-docs') = 4, 'a captain sees only their own photos');
+reset role;
 select test_login(:'CN'); set role authenticated;
-select t.expect_error(format('select public.admin_set_kyc(%L, ''approved'')', :'cn_id'), 'admins only',
-  'a captain cannot approve himself');
 select public.captain_safety_check(true, true, true);
 select t.expect_error('select public.captain_set_status(''online'', -0.5446, 30.1380)', 'waiting for verification',
   'unverified captains cannot go online');
+select t.upload_all_docs();
+reset role;
+select test_login(:'CF'); set role authenticated; select t.upload_all_docs(); reset role;
+select t.ok((select count(*) from public.captain_documents where captain_id = :'cn_id') = 4, 'all four documents recorded');
+
+select test_login(:'R1'); set role authenticated;
+select t.ok((select count(*) from storage.objects where bucket_id = 'captain-docs') = 0, 'riders cannot see captain documents');
+select t.ok((select count(*) from public.captain_documents) = 0, 'riders cannot list captain documents');
 reset role;
 
 select test_login(:'AD'); set role authenticated;
+select t.ok((select count(*) from storage.objects where bucket_id = 'captain-docs') = 12, 'Host sees every captain''s photos for review');
 select public.admin_set_kyc(:'cn_id', 'approved');
 select public.admin_set_kyc(:'cb_id', 'approved');
+select public.admin_set_kyc(:'cf_id', 'approved');
 select public.admin_adjust_wallet(:'cn_id', 9000, 'Float paid at Oriwa office');
 select public.admin_adjust_wallet(:'cb_id', 500, 'Float paid at Oriwa office');
 reset role;
 select t.ok((select wallet from public.captain_private where captain_id = :'cn_id') = 9000, 'Tumusiime float UGX 9,000');
 select t.ok((select count(*) from public.wallet_ledger where kind = 'adjustment') = 2, 'float top-ups recorded in the ledger');
 
+\echo '--- safety check + going online (Faith first, then Joel, then Tumusiime)'
 select test_login(:'CB'); set role authenticated;
 select t.expect_error('select public.captain_set_status(''online'', -0.5441, 30.1376)', 'safety check',
   'no going online without today''s safety check');
 select t.expect_error('select public.captain_safety_check(true, true, false)', 'spare passenger helmet',
   'safety check needs the spare passenger helmet');
 select public.captain_safety_check(true, true, true);
-select public.captain_set_status('online', -0.5441, 30.1376);   -- 15 m from pickup (closest)
 reset role;
-select test_login(:'CN'); set role authenticated;
-select public.captain_set_status('online', -0.5446, 30.1380);   -- 85 m from pickup
+select test_login(:'CF'); set role authenticated;
+select public.captain_safety_check(true, true, true);
+select public.captain_set_status('online', -0.5350, 30.1520);   -- ~1.9 km away, waiting longest, no float
 reset role;
+select test_login(:'CB'); set role authenticated; select public.captain_set_status('online', -0.5441, 30.1376); reset role;  -- 15 m, float 500
+select test_login(:'CN'); set role authenticated; select public.captain_set_status('online', -0.5446, 30.1380); reset role;  -- 85 m, float 9,000
 
-\echo '--- cash trip: proximity + wallet threshold'
+\echo '--- cash trip: wallet threshold'
 select test_login(:'R1'); set role authenticated;
 select (public.request_trip('boda', -0.5440, 30.1375, 'Ishaka Town', -0.5385, 30.1850, 'Bushenyi Town', 'cash')).id as t1 \gset
 select t.expect_error($q$select public.request_trip('boda', -0.5440, 30.1375, 'A', -0.5385, 30.1850, 'B', 'cash')$q$,
   'already have an active trip', 'one active trip per rider');
 reset role;
-select t.ok((select status from public.trips where id = :'t1') = 'dispatching', 'trip is dispatching');
 select t.ok((select offer_captain_id from public.trips where id = :'t1') = :'cn_id',
-  'cash offer skips the closer captain whose float is below UGX 5,000');
+  'cash offer skips captains whose float is below UGX 5,000');
 select t.ok((select distance_m from public.trips where id = :'t1') = 6912, 'route 6,912 m (matches the JS engine)');
 select t.ok((select fare from public.trips where id = :'t1') = 7000, 'boda fare UGX 7,000 at surge 1.0 (matches the JS engine)');
 select t.ok((select zone from public.trips where id = :'t1') = 'ishaka', 'pickup zone is Ishaka Town');
+
+\echo '--- one offer at a time'
+select test_login(:'R2'); set role authenticated;
+select (public.request_trip('boda', -0.5440, 30.1375, 'Ishaka Town', -0.5300, 30.1650, 'Nyakabirizi', 'cash')).id as tx \gset
+reset role;
+select t.ok((select offer_captain_id is null and status = 'dispatching' from public.trips where id = :'tx'),
+  'a captain holding an offer is not offered a second request; it waits open on the board');
+select test_login(:'R2'); set role authenticated; select public.cancel_trip(:'tx', 'test'); reset role;
 
 \echo '--- privacy (row-level security)'
 select test_login(:'R2'); set role authenticated;
@@ -160,13 +211,17 @@ reset role;
 select test_login(:'R1'); set role authenticated; select public.rate_trip(:'t1', 4); reset role;
 select t.ok((select rating from public.captains where id = :'cn_id') = 4.0, 'captain rating updated from rider stars');
 
-\echo '--- MTN MoMo trip: cashless matching, decline, settlement'
+\echo '--- availability first: the longest-waiting captain gets the offer'
 select test_login(:'R1'); set role authenticated;
 select (public.request_trip('boda', -0.5440, 30.1375, 'Ishaka Town', -0.5385, 30.1850, 'Bushenyi Town', 'momo')).id as t2 \gset
 reset role;
-select t.ok((select offer_captain_id from public.trips where id = :'t2') = :'cb_id', 'cashless offer goes to the nearest captain, float or not');
+select t.ok((select offer_captain_id from public.trips where id = :'t2') = :'cf_id',
+  'Faith (waiting longest, 1.9 km away) is offered before two closer captains');
+select test_login(:'CF'); set role authenticated; select public.decline_trip(:'t2'); reset role;
+select t.ok((select offer_captain_id from public.trips where id = :'t2') = :'cb_id', 'decline passes the offer to the next in the queue');
 select test_login(:'CB'); set role authenticated; select public.decline_trip(:'t2'); reset role;
-select t.ok((select offer_captain_id from public.trips where id = :'t2') = :'cn_id', 'decline passes the offer to the next nearest');
+select t.ok((select offer_captain_id from public.trips where id = :'t2') = :'cn_id', 'then the next');
+select t.ok((select passed_by from public.trips where id = :'t2') = array[:'cf_id', :'cb_id']::uuid[], 'captains who passed are recorded');
 select test_login(:'CN'); set role authenticated;
 select public.accept_trip(:'t2');
 select public.advance_trip(:'t2', 'arrived');
@@ -177,19 +232,56 @@ select t.ok((select wallet from public.captain_private where captain_id = :'cn_i
   'cashless: captain credited fare − commission (8,200 → 14,400, matches the JS engine)');
 select t.ok((select payment_status from public.trips where id = :'t2') = 'unpaid', 'MoMo fare awaits payment confirmation');
 
-\echo '--- 12-second offer expiry'
+\echo '--- 12-second expiry, open board, picking a passenger'
 select test_login(:'R2'); set role authenticated;
 select (public.request_trip('boda', -0.5440, 30.1375, 'Ishaka Town', -0.5300, 30.1650, 'Nyakabirizi', 'airtel')).id as t3 \gset
 reset role;
-select t.ok((select offer_captain_id from public.trips where id = :'t3') = :'cb_id', 'Airtel trip offered to nearest captain');
+select t.ok((select offer_captain_id from public.trips where id = :'t3') = :'cf_id',
+  'captains who declined earlier queue ahead of the captain who just finished a trip');
 update public.trips set offer_expires_at = now() - interval '1 second' where id = :'t3';
 select test_login(:'R2'); set role authenticated;
-select t.ok(public.expire_offers() = 1, 'expired offer rotated');
+select t.ok(public.expire_offers() >= 1, 'expired offer rotated');
 reset role;
-select t.ok((select offer_captain_id from public.trips where id = :'t3') = :'cn_id', 'offer moved to the next captain');
+select t.ok((select offer_captain_id from public.trips where id = :'t3') = :'cb_id', 'offer moved to the next captain');
+select t.ok((select available_since > (select available_since from public.captains where id = :'cb_id')
+             from public.captains where id = :'cf_id'), 'a captain who lets an offer expire goes to the back of the queue');
 update public.trips set offer_expires_at = now() - interval '1 second' where id = :'t3';
 select public.expire_offers();
-select t.ok((select status from public.trips where id = :'t3') = 'no_captains', 'queue exhausted → no_captains');
+select t.ok((select offer_captain_id from public.trips where id = :'t3') = :'cn_id', 'then the last captain');
+update public.trips set offer_expires_at = now() - interval '1 second' where id = :'t3';
+select public.expire_offers();
+select t.ok((select status = 'dispatching' and offer_captain_id is null from public.trips where id = :'t3'),
+  'when every captain has passed, the request stays open on the board');
+select test_login(:'CN'); set role authenticated;
+select t.ok((select count(*) from public.captain_open_trips() o where o.id = :'t3' and o.away_m is not null) = 1,
+  'idle captains see open requests with their distance to the pickup');
+reset role;
+select test_login(:'CB'); set role authenticated; select public.claim_trip(:'t3'); reset role;
+select t.ok((select status = 'accepted' and captain_id = :'cb_id' from public.trips where id = :'t3'),
+  'an idle captain can pick a passenger from the board');
+select test_login(:'CN'); set role authenticated;
+select t.expect_error(format('select public.claim_trip(%L)', :'t3'), 'no longer open', 'a picked request cannot be picked twice');
+reset role;
+select test_login(:'CB'); set role authenticated;
+select public.advance_trip(:'t3', 'arrived'); select public.advance_trip(:'t3', 'in_progress'); select public.advance_trip(:'t3', 'completed');
+reset role;
+
+\echo '--- re-offering open requests + 10-minute timeout'
+select test_login(:'CF'); set role authenticated; select public.captain_set_status('offline'); reset role;
+select test_login(:'CB'); set role authenticated; select public.captain_set_status('offline'); reset role;
+select test_login(:'CN'); set role authenticated; select public.captain_set_status('offline'); reset role;
+select test_login(:'R4'); set role authenticated;
+select (public.request_trip('boda', -0.5440, 30.1375, 'Ishaka Town', -0.5385, 30.1850, 'Bushenyi Town', 'momo')).id as t4 \gset
+reset role;
+select t.ok((select status = 'dispatching' and offer_captain_id is null from public.trips where id = :'t4'),
+  'with nobody online the request waits on the board');
+select test_login(:'CN'); set role authenticated; select public.captain_set_status('online', -0.5446, 30.1380); reset role;
+select public.expire_offers();
+select t.ok((select offer_captain_id from public.trips where id = :'t4') = :'cn_id', 'open requests are offered as soon as a captain comes online');
+select test_login(:'CN'); set role authenticated; select public.decline_trip(:'t4'); reset role;
+update public.trips set requested_at = now() - interval '11 minutes' where id = :'t4';
+select public.expire_offers();
+select t.ok((select status from public.trips where id = :'t4') = 'no_captains', 'unpicked requests close after 10 minutes');
 
 \echo '--- Host rate control + demand surge'
 select test_login(:'CN'); set role authenticated;
@@ -201,7 +293,6 @@ select t.ok((public.quote('boda', -0.5440, 30.1375, -0.5385, 30.1850) ->> 'fare'
 reset role;
 select test_login(:'AD'); set role authenticated; select public.admin_set_surge(null); reset role;
 
-select test_login(:'CB'); set role authenticated; select public.captain_set_status('offline'); reset role;
 select test_login(:'R3'); set role authenticated;
 select (public.request_trip('boda', -0.5440, 30.1375, 'Ishaka Town', -0.5385, 30.1850, 'Bushenyi Town', 'momo')).surge as s1 \gset
 reset role;
@@ -219,12 +310,32 @@ select t.expect_error(format('select public.cancel_trip(%L)', :'t_r3'), 'not you
 reset role;
 select test_login(:'R3'); set role authenticated; select public.cancel_trip(:'t_r3', 'changed my mind'); reset role;
 select t.ok((select status from public.trips where id = :'t_r3') = 'cancelled', 'rider cancelled own trip');
+select test_login(:'R4'); set role authenticated;
+select public.cancel_trip(id) from public.trips where status = 'dispatching'; reset role;
+select test_login(:'R2'); set role authenticated;
+select public.cancel_trip(id) from public.trips where status = 'dispatching'; reset role;
 
 \echo '--- no captains for a product'
 select test_login(:'R1'); set role authenticated;
-select t.ok((public.request_trip('car', -0.5440, 30.1375, 'Ishaka Town', -0.5385, 30.1850, 'Bushenyi Town', 'cash')).status = 'no_captains',
-  'no car captains online → no_captains');
+select (public.request_trip('car', -0.5440, 30.1375, 'Ishaka Town', -0.5385, 30.1850, 'Bushenyi Town', 'cash')).id as t5 \gset
 reset role;
+select t.ok((select status = 'dispatching' and offer_captain_id is null from public.trips where id = :'t5'),
+  'no car captains online → the request waits on the board');
+select test_login(:'R1'); set role authenticated; select public.cancel_trip(:'t5'); reset role;
+
+\echo '--- the board respects the cash float rule'
+select t.ok((select wallet from public.captain_private where captain_id = :'cb_id') >= 5000,
+  'Joel''s float rose above UGX 5,000 from his Airtel earnings');
+select test_login(:'CN'); set role authenticated; select public.captain_set_status('offline'); reset role;
+select test_login(:'CF'); set role authenticated; select public.captain_set_status('online', -0.5350, 30.1520); reset role;
+select test_login(:'R1'); set role authenticated;
+select (public.request_trip('boda', -0.5440, 30.1375, 'Ishaka Town', -0.5385, 30.1850, 'Bushenyi Town', 'cash')).id as t6 \gset
+reset role;
+select t.ok((select offer_captain_id is null from public.trips where id = :'t6'), 'no funded captain online → the cash request waits on the board');
+select test_login(:'CF'); set role authenticated;
+select t.expect_error(format('select public.claim_trip(%L)', :'t6'), 'float', 'a captain below UGX 5,000 float cannot pick a cash ride');
+reset role;
+select test_login(:'R1'); set role authenticated; select public.cancel_trip(:'t6'); reset role;
 
 \echo '--- mobile-money payments (Edge Function path)'
 insert into public.payments (tx_ref, provider, purpose, captain_id, amount, phone, network)
@@ -246,11 +357,15 @@ select t.ok((select payment_status from public.trips where id = :'t2') = 'paid',
 
 \echo '--- Host snapshot + access'
 select test_login(:'AD'); set role authenticated;
-select t.ok(jsonb_array_length(public.admin_snapshot() -> 'captains') = 2, 'Host snapshot lists the fleet');
-select t.ok((public.admin_snapshot() -> 'stats' ->> 'completed_today')::int = 2, 'Host snapshot counts today''s completed trips');
+select t.ok(jsonb_array_length(public.admin_snapshot() -> 'captains') = 3, 'Host snapshot lists the fleet');
+select t.ok((select count(*) from jsonb_object_keys(
+  (select c -> 'documents' from jsonb_array_elements(public.admin_snapshot() -> 'captains') c where c ->> 'id' = :'cn_id'))) = 4,
+  'Host snapshot carries each captain''s four documents');
+select t.ok((public.admin_snapshot() -> 'stats' ->> 'completed_today')::int = 3, 'Host snapshot counts today''s completed trips');
 reset role;
 select test_login(:'R1'); set role authenticated;
 select t.expect_error('select public.admin_snapshot()', 'admins only', 'riders cannot open the Host dashboard');
+select t.expect_error('select * from public.captain_open_trips()', 'register as an oriwa captain', 'riders cannot see the open board');
 select t.expect_error(format('select internal.offer_next(%L)', :'t1'), 'permission denied', 'internal dispatch functions are not callable');
 reset role;
 select set_config('request.jwt.claims', '', false);

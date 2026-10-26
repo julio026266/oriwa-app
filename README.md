@@ -37,14 +37,18 @@ oriwa/
 
 ## How a trip works
 
-1. A rider requests a ride. The database prices it (rates × surge), then builds a
-   queue of the nearest eligible captains within 4 km. Cash trips skip captains whose
-   float is under UGX 5,000.
-2. The nearest captain gets a 12-second offer through Realtime. If they decline or
-   don't answer, it moves to the next captain (a cron job checks every 5 seconds).
-3. The captain accepts, arrives, starts and completes the trip. The rider follows them
+1. A rider requests a ride. The database prices it (rates × surge), then queues the
+   eligible online captains within 4 km by **who has waited longest** — like a boda
+   stage. Cash trips skip captains whose float is under UGX 5,000.
+2. The first captain in the queue gets a 12-second offer through Realtime. Declining
+   or not answering passes it on and sends that captain to the back of the queue
+   (a cron job checks every 5 seconds). Nobody holds two offers at once.
+3. If nobody takes it, the request stays on the **open board**: any idle captain can
+   pick it from anywhere in the market. It's re-offered as soon as a captain frees up,
+   and closes after 10 minutes.
+4. The captain accepts, arrives, starts and completes the trip. The rider follows them
    live on the map.
-4. On completion, 12% commission settles automatically: cash trips take it from the
+5. On completion, 12% commission settles automatically: cash trips take it from the
    captain's float, cashless trips credit the captain the fare minus commission.
 
 Trip states: `requested → dispatching → accepted → arrived → in_progress → completed`

@@ -139,8 +139,9 @@ class _HostDashboardState extends State<HostDashboard> {
       ]),
       const SizedBox(height: 8),
       Row(children: [
+        stat('${st['open_requests'] ?? 0}', 'Open requests'), const SizedBox(width: 8),
         stat('${st['completed_today']}', 'Completed today'), const SizedBox(width: 8),
-        stat(formatUgx(st['commission_today'] as num).replaceFirst('UGX ', ''), 'Commission today (UGX)'),
+        stat(formatUgx(st['commission_today'] as num).replaceFirst('UGX ', ''), 'Commission today'),
       ]),
     ]);
   }
@@ -183,7 +184,7 @@ class _HostDashboardState extends State<HostDashboard> {
                 '${(t['surge'] as num) > 1 ? ' · ${t['surge']}×' : ''} · ${t['zone'] ?? ''}'),
             trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
               Text(formatUgx(t['fare'] as num), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-              Text((t['status'] as String).replaceAll('_', ' '),
+              Text(t['open'] == true ? 'open on board' : (t['status'] as String).replaceAll('_', ' '),
                   style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _statusColor(t['status'] as String))),
             ]),
             onLongPress: ['dispatching', 'accepted', 'arrived', 'in_progress'].contains(t['status'])
@@ -207,12 +208,28 @@ class _HostDashboardState extends State<HostDashboard> {
             Text('NIN ${c['nin'] ?? '—'} · permit ${c['permit_class'] ?? '—'} · ${c['stage'] ?? '—'} · ${c['phone'] ?? ''}',
                 style: const TextStyle(color: Colors.black54, fontSize: 12)),
             Text('Float ${formatUgx(c['wallet'] as num)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+            if ((c['emergency_contacts'] as List?)?.isNotEmpty ?? false) Text(
+                'Emergency: ${[for (final e in (c['emergency_contacts'] as List)) '${e['name']} ${e['phone']}'].join(' · ')}',
+                style: const TextStyle(color: Colors.black54, fontSize: 12)),
+            const SizedBox(height: 6),
+            Wrap(spacing: 6, runSpacing: 4, children: [
+              for (final d in DocType.values) Chip(
+                visualDensity: VisualDensity.compact,
+                avatar: Icon(_hasDoc(c, d) ? Icons.check_circle : Icons.cancel,
+                    size: 16, color: _hasDoc(c, d) ? kGood : kBad),
+                label: Text(d.label, style: const TextStyle(fontSize: 11)),
+              ),
+            ]),
             const SizedBox(height: 8),
             Wrap(spacing: 8, runSpacing: 6, children: [
+              if (_docCount(c) > 0) OutlinedButton.icon(
+                onPressed: () => _showDocuments(c), icon: const Icon(Icons.photo_library_outlined, size: 18),
+                label: const Text('View documents')),
               if (c['kyc'] != 'approved') FilledButton(
                 style: FilledButton.styleFrom(backgroundColor: kGood),
-                onPressed: () => _do(() => api.adminSetKyc(c['id'] as String, 'approved'), '${c['name']} approved'),
-                child: const Text('Approve')),
+                onPressed: _docCount(c) < DocType.values.length ? null
+                    : () => _do(() => api.adminSetKyc(c['id'] as String, 'approved'), '${c['name']} approved'),
+                child: Text(_docCount(c) < DocType.values.length ? 'Approve (photos missing)' : 'Approve')),
               if (c['kyc'] != 'rejected') OutlinedButton(
                 onPressed: () => _do(() => api.adminSetKyc(c['id'] as String, 'rejected'), '${c['name']} rejected'),
                 child: Text(c['kyc'] == 'approved' ? 'Suspend' : 'Reject')),
@@ -220,6 +237,47 @@ class _HostDashboardState extends State<HostDashboard> {
             ]),
           ])),
         )];
+
+  bool _hasDoc(Map<String, dynamic> c, DocType d) => (c['documents'] as Map?)?.containsKey(d.wire) ?? false;
+  int _docCount(Map<String, dynamic> c) => DocType.values.where((d) => _hasDoc(c, d)).length;
+
+  /// Opens each uploaded photo through a 10-minute private link.
+  Future<void> _showDocuments(Map<String, dynamic> c) async {
+    final docs = Map<String, dynamic>.from((c['documents'] as Map?) ?? const {});
+    final urls = <DocType, String>{};
+    for (final d in DocType.values) {
+      final path = docs[d.wire];
+      if (path == null) continue;
+      try { urls[d] = await api.documentUrl(path as String); } catch (_) {}
+    }
+    if (!mounted) return;
+    await showDialog<void>(context: context, builder: (ctx) => Dialog(
+      insetPadding: const EdgeInsets.all(12),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(
+          title: Text('${c['name']} — documents', style: const TextStyle(fontWeight: FontWeight.w800)),
+          subtitle: Text('NIN ${c['nin'] ?? '—'} · permit ${c['permit_class'] ?? '—'} · ${c['plate'] ?? ''}'),
+          trailing: IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(ctx)),
+        ),
+        Flexible(child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), children: [
+          for (final d in DocType.values) Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(d.label, style: const TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 6),
+              urls[d] == null
+                  ? const Text('Not uploaded', style: TextStyle(color: kBad))
+                  : ClipRRect(borderRadius: BorderRadius.circular(10), child: InteractiveViewer(
+                      child: Image.network(urls[d]!, fit: BoxFit.contain,
+                          loadingBuilder: (_, child, p) => p == null ? child
+                              : const SizedBox(height: 160, child: Center(child: CircularProgressIndicator())),
+                          errorBuilder: (_, __, ___) => const Text('Could not load this photo')))),
+            ]),
+          ),
+        ])),
+      ]),
+    ));
+  }
 
   Future<void> _addFloat(Map<String, dynamic> c) async {
     final amount = TextEditingController(text: '5000');

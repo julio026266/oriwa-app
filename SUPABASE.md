@@ -9,16 +9,17 @@ Realtime pushes live updates to the apps, and Edge Functions handle mobile money
 |---|---|
 | Project | `gwjjqlltsbmsoyxjanvb` (organization **Oriwa**, region eu-west-1) |
 | API URL | `https://gwjjqlltsbmsoyxjanvb.supabase.co` |
-| Database | 10 tables, row-level security on all of them, 18 app functions, 5 migrations |
+| Database | 11 tables, row-level security on all of them, 21 app functions, 6 migrations |
+| Storage | private bucket `captain-docs` (captain photos; 5 MB, JPEG/PNG/WebP) |
 | Realtime | `trips`, `captains`, `captain_private` |
-| Cron | `oriwa-expire-offers` every 5 s (rotates 12-second offers) |
+| Cron | `oriwa-expire-offers` every 5 s (rotates 12-second offers, re-offers open requests) |
 | Edge Functions | `momo-collect` (signed-in users) · `payment-webhook` (Flutterwave, hash-checked) |
 
 ```
  Oriwa Rides ─┐                         ┌───────────── Supabase ─────────────┐
  Oriwa Captain┼── sign in (Auth) ──────▶│ Postgres: tables + RLS              │
  Oriwa Host ──┘── call functions (RPC) ▶│   request_trip · accept_trip · …     │
-        ▲                                │   nearest-captain matching, surge,   │
+        ▲                                │   waiting-longest queue, open board, │
         └──── live updates (Realtime) ───│   wallet settlement, admin tools     │
                                          │ Cron: offer expiry every 5 s         │
  MTN / Airtel ◀── Flutterwave ◀──────────│ Edge Functions: momo-collect,        │
@@ -52,11 +53,14 @@ select id from auth.users where email = 'you@example.com';
 Pull down to refresh in Oriwa Host — the dashboard opens.
 
 ### 3. Onboard captains
-Captains register in **Oriwa Captain** (NIN, permit class, stage, plate, helmet ID, two
-emergency contacts). They show as **Awaiting KYC** in Oriwa Host → Captains. Check
-their documents, tap **Approve**, then **Add float** (e.g. UGX 5,000 paid in cash at
-the office) so they can take cash rides. Captains must pass the daily safety check
-before they can go online — the database enforces it.
+Captains register in **Oriwa Captain** (NIN, permit class, stage, plate, helmet ID, at
+least two emergency contacts), then photograph their **driving licence**, **National ID**
+and their **vehicle outside and inside**. Photos go to the private `captain-docs` bucket:
+only that captain and Host admins can open them. They show as **Awaiting KYC** in Oriwa
+Host → Captains; tap **View documents**, check them, then **Approve** (the database
+refuses approval until all four photos are in) and **Add float** (e.g. UGX 5,000 paid in
+cash at the office) so they can take cash rides. Captains must pass the daily safety
+check before they can go online — the database enforces it.
 
 ### 4. Mobile money (when you have a Flutterwave account)
 Until this is set up, MoMo/Airtel buttons show "Mobile money is not switched on yet"
@@ -77,7 +81,7 @@ The apps already point at this project, so nothing needs configuring: run the
 **Build Oriwa APKs** workflow (see `INSTALL-APKS.md`).
 
 ### 6. Optional: deploy database changes from GitHub
-`.github/workflows/supabase.yml` tests every change to `supabase/` (59 checks) and,
+`.github/workflows/supabase.yml` tests every change to `supabase/` (84 checks) and,
 on `main`, deploys it — once you add repository secrets `SUPABASE_ACCESS_TOKEN`
 and `SUPABASE_DB_PASSWORD` and the variable `SUPABASE_PROJECT_REF` =
 `gwjjqlltsbmsoyxjanvb`. The migration files are named to match the versions already
@@ -90,8 +94,10 @@ applied, so the first deploy only applies new changes.
 | Boda fare | base 1,500 + 600/km + 80/min, minimum 2,000 | `rates` (Host can edit) |
 | Car fare | base 3,000 + 1,200/km + 150/min, minimum 4,000 | `rates` |
 | Surge | `1 + 0.5 × max(0, open ÷ available − 1)`, capped at 2×; Host can force it | `internal.compute_surge` |
-| Matching | nearest online captain of that product within 4 km, one at a time | `internal.build_queue` |
-| Offer window | 12 seconds, then the next captain | `internal.offer_next`, cron |
+| Matching | the online captain (right product, within 4 km) who has **waited longest**; distance only breaks ties | `internal.build_queue` |
+| Offers | one at a time, 12 seconds; a captain never holds two offers; declining or letting it expire sends them to the back of the queue | `internal.offer_next`, cron |
+| Open board | requests nobody accepts stay open; any idle captain can pick them from anywhere; re-offered when a captain frees up; closed after 10 minutes | `captain_open_trips`, `claim_trip`, cron |
+| Documents | driving licence, National ID, vehicle outside + inside; required before approval | `captain_documents`, `admin_set_kyc` |
 | Cash rides | only captains with float ≥ UGX 5,000 | `settings.wallet_min_cash` |
 | Commission | 12%, rounded to UGX 100 | `settings.commission` |
 | Settlement | cash → commission off the float; cashless → float + fare − commission | `advance_trip` |
