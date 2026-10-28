@@ -13,7 +13,6 @@ dependencies:
     path: ../../packages/oriwa_core
   image_picker: ^1.1.2
   audioplayers: ^6.1.0
-  vibration: ^2.0.0
 
 dev_dependencies:
   flutter_lints: ^4.0.0

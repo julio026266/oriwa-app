@@ -1,8 +1,7 @@
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
-import 'package:vibration/vibration.dart';
 
-/// New-request alert: an engine-start sound plus a vibration pattern.
+/// New-request alert: an engine-start sound plus a buzz pattern.
 class OfferAlert {
   final _player = AudioPlayer();
 
@@ -13,14 +12,10 @@ class OfferAlert {
     } catch (_) {
       SystemSound.play(SystemSoundType.alert);
     }
-    try {
-      if (await Vibration.hasVibrator() == true) {
-        await Vibration.vibrate(pattern: [0, 450, 200, 450, 200, 900]);
-      } else {
-        await HapticFeedback.heavyImpact();
-      }
-    } catch (_) {
-      await HapticFeedback.heavyImpact();
+    // Buzz-buzz-buzz: long-press vibrations spaced out so they are felt in a pocket.
+    for (var i = 0; i < 4; i++) {
+      try { await HapticFeedback.vibrate(); } catch (_) {}
+      await Future<void>.delayed(const Duration(milliseconds: 350));
     }
   }
 
