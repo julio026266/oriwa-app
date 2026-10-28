@@ -9,7 +9,7 @@ Realtime pushes live updates to the apps, and Edge Functions handle mobile money
 |---|---|
 | Project | `gwjjqlltsbmsoyxjanvb` (organization **Oriwa**, region eu-west-1) |
 | API URL | `https://gwjjqlltsbmsoyxjanvb.supabase.co` |
-| Database | 19 tables, row-level security on all of them, 50 app functions, 8 migrations |
+| Database | 19 tables, row-level security on all of them, 48 app functions, 8 migrations |
 | Storage | private bucket `captain-docs` (captain photos; 5 MB, JPEG/PNG/WebP) |
 | Realtime | `trips`, `captains`, `captain_private`, `trip_messages`, `support_messages` |
 | Cron | `oriwa-expire-offers` every 5 s (starts due bookings, rotates 30-second offers, re-offers open requests) |
