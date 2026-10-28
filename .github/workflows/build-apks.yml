@@ -62,6 +62,15 @@ jobs:
           PY
           sed -i 's#android:label="[^"]*"#android:label="${{ matrix.label }}"#' "$M"
 
+      - name: Android SDK levels (maps, sound and vibration plugins)
+        working-directory: oriwa-mobile/apps/${{ matrix.app }}
+        run: |
+          for g in android/app/build.gradle.kts android/app/build.gradle; do
+            [ -f "$g" ] || continue
+            sed -i -E 's/compileSdk( =|) flutter\.compileSdkVersion/compileSdk\1 36/; s/minSdk( =|) flutter\.minSdkVersion/minSdk\1 24/; s/minSdkVersion flutter\.minSdkVersion/minSdkVersion 24/; s/compileSdkVersion flutter\.compileSdkVersion/compileSdkVersion 36/' "$g"
+            grep -nE "compileSdk|minSdk" "$g"
+          done
+
       - name: Google Maps key (optional — 3D map with street labels)
         working-directory: oriwa-mobile/apps/${{ matrix.app }}
         env:
@@ -95,7 +104,7 @@ jobs:
           set -o pipefail
           if ! flutter build apk --release $DEFINES $GMAPS_DEFINE --build-number=${{ github.run_number }} 2>&1 | tee build.log; then
             # Surface the first errors as annotations so they show on the run summary.
-            grep -E "error|Error|FAILURE|What went wrong|^>|Could not|Unresolved|isn't defined|can't be|Undefined" build.log \
+            grep -E "error|Error|FAILURE|What went wrong|^>|Could not|Unresolved|isn't defined|can't be|Undefined|requires|depends on|minCompileSdk|minSdk" build.log \
               | grep -v "^\s*$" | head -40 | while IFS= read -r line; do echo "::error::${line:0:900}"; done
             exit 1
           fi
