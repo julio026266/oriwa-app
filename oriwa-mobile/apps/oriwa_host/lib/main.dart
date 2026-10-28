@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:oriwa_core/oriwa_core.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 Future<void> main() async {
   await initOriwa();
@@ -76,7 +77,7 @@ class _HostDashboardState extends State<HostDashboard> {
   @override
   Widget build(BuildContext context) {
     final s = snap;
-    return Scaffold(
+    return ExitGuard(appName: 'Oriwa Host', child: Scaffold(
       appBar: AppBar(
         backgroundColor: OriwaBrand.host.background, foregroundColor: Colors.white,
         titleSpacing: 8,
@@ -109,10 +110,10 @@ class _HostDashboardState extends State<HostDashboard> {
           ..._tab(s),
         ]),
       ),
-    );
+    ));
   }
 
-  static const _tabs = ['Live', 'Trips', 'Captains', 'Special', 'Riders', 'Places', 'Services', 'Promos', 'Banners', 'Support', 'Rates'];
+  static const _tabs = ['Live', 'Trips', 'Captains', 'Special', 'Riders', 'Places', 'Services', 'Promos', 'Banners', 'Support', 'Rates', 'Backup'];
 
   String _tabLabel(int i, Map<String, dynamic> st) {
     final n = switch (i) {
@@ -137,11 +138,13 @@ class _HostDashboardState extends State<HostDashboard> {
         4 => _riders(_rows(s['riders'])),
         5 => _places(_rows(s['places'])),
         6 => [_dispatchCard(Map<String, dynamic>.from((s['options'] as Map?) ?? const {})),
+              _floatsCard(Map<String, dynamic>.from((s['options'] as Map?) ?? const {})),
               ..._services(_rows(s['rates']), Map<String, dynamic>.from((s['options'] as Map?) ?? const {}))],
         7 => _promos(_rows(s['promos'])),
         8 => _banners(_rows(s['announcements'])),
         9 => _tickets(_rows(s['tickets'])),
-        _ => _rates(_rows(s['rates'])),
+        10 => _rates(_rows(s['rates'])),
+        _ => _backup(_rows(s['archive']), (s['archive_count'] as num?)?.toInt() ?? 0, _rows(s['deleted_profiles'])),
       };
 
   Widget _notReady() {
@@ -218,9 +221,22 @@ class _HostDashboardState extends State<HostDashboard> {
         _ => kBrand,
       };
 
+  static const _ended = ['completed', 'cancelled', 'no_captains'];
+
   List<Widget> _trips(List<Map<String, dynamic>> trips) => trips.isEmpty
-      ? [const Padding(padding: EdgeInsets.all(20), child: Text('No trips yet.', style: TextStyle(color: Colors.black54)))]
-      : [for (final t in trips) Card(
+      ? [const Padding(padding: EdgeInsets.all(20), child: Text('No trips on the dashboard.', style: TextStyle(color: Colors.black54)))]
+      : [
+        if (trips.any((t) => _ended.contains(t['status']))) Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: kBrand, padding: const EdgeInsets.all(14)),
+            onPressed: () => _clearTrips(null),
+            icon: const Icon(Icons.cleaning_services),
+            label: const Text('Clear finished trips (saved to Backup)'),
+          ),
+        ),
+        _hint('Long-press a live trip to cancel it. Long-press a finished trip to move it to the backup.'),
+        for (final t in trips) Card(
           elevation: 0,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11), side: const BorderSide(color: Color(0xFFE1E6DF))),
           child: ListTile(
@@ -236,8 +252,11 @@ class _HostDashboardState extends State<HostDashboard> {
               Text(t['open'] == true ? 'open on board' : (t['status'] as String).replaceAll('_', ' '),
                   style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _statusColor(t['status'] as String))),
             ]),
+            leading: Icon(t['product'] == 'boda' ? Icons.two_wheeler : Icons.directions_car_filled,
+                color: t['product'] == 'boda' ? kBrand2 : const Color(0xFF1565C0)),
             onLongPress: ['dispatching', 'accepted', 'arrived', 'in_progress'].contains(t['status'])
-                ? () => _do(() => api.cancelTrip(t['id'] as String, 'cancelled by Oriwa Host'), 'Trip cancelled') : null,
+                ? () => _do(() => api.cancelTrip(t['id'] as String, 'cancelled by Oriwa Host'), 'Trip cancelled')
+                : _ended.contains(t['status']) ? () => _clearTrips([t['id'] as String]) : null,
           ),
         )];
 
@@ -248,12 +267,24 @@ class _HostDashboardState extends State<HostDashboard> {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11), side: const BorderSide(color: Color(0xFFE1E6DF))),
           child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Expanded(child: Text(c['name'] as String, style: const TextStyle(fontWeight: FontWeight.w800))),
+              _avatar(c),
+              const SizedBox(width: 10),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(c['name'] as String, style: const TextStyle(fontWeight: FontWeight.w800)),
+                Row(children: [
+                  Icon(c['product'] == 'boda' ? Icons.two_wheeler : (c['vehicle_class'] as String? ?? '').contains('truck')
+                      ? Icons.local_shipping : Icons.directions_car_filled,
+                      size: 16, color: c['product'] == 'boda' ? kBrand2 : const Color(0xFF1565C0)),
+                  const SizedBox(width: 4),
+                  Text(captainRole(c['product'] as String, c['vehicle_class'] as String?),
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                ]),
+              ])),
               Text('${c['kyc']} · ${(c['status'] as String).replaceAll('_', ' ')}',
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _statusColor(c['kyc'] == 'approved' ? c['status'] as String : c['kyc'] as String))),
             ]),
             const SizedBox(height: 4),
-            Text('${c['product']} · ${c['plate'] ?? ''} · helmet ${c['helmet'] ?? '—'} · ★ ${c['rating']}', style: const TextStyle(color: Colors.black54)),
+            Text('${c['plate'] ?? ''}${c['product'] == 'boda' ? ' · helmet ${c['helmet'] ?? '—'}' : ''} · ★ ${c['rating']}', style: const TextStyle(color: Colors.black54)),
             Text('NIN ${c['nin'] ?? '—'} · permit ${c['permit_class'] ?? '—'} · ${c['stage'] ?? '—'} · ${c['phone'] ?? ''}',
                 style: const TextStyle(color: Colors.black54, fontSize: 12)),
             Text('Float ${formatUgx(c['wallet'] as num)}', style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -267,7 +298,7 @@ class _HostDashboardState extends State<HostDashboard> {
                 style: const TextStyle(color: Colors.black54, fontSize: 12)),
             const SizedBox(height: 6),
             Wrap(spacing: 6, runSpacing: 4, children: [
-              for (final d in DocType.values) Chip(
+              for (final d in _needDocs(c)) Chip(
                 visualDensity: VisualDensity.compact,
                 avatar: Icon(_hasDoc(c, d) ? Icons.check_circle : Icons.cancel,
                     size: 16, color: _hasDoc(c, d) ? kGood : kBad),
@@ -281,9 +312,9 @@ class _HostDashboardState extends State<HostDashboard> {
                 label: const Text('View documents')),
               if (c['kyc'] != 'approved') FilledButton(
                 style: FilledButton.styleFrom(backgroundColor: kGood),
-                onPressed: _docCount(c) < DocType.values.length ? null
+                onPressed: ((c['missing_documents'] as List?)?.isNotEmpty ?? false) ? null
                     : () => _do(() => api.adminSetKyc(c['id'] as String, 'approved'), '${c['name']} approved'),
-                child: Text(_docCount(c) < DocType.values.length ? 'Approve (photos missing)' : 'Approve')),
+                child: Text(((c['missing_documents'] as List?)?.isNotEmpty ?? false) ? 'Approve (photos missing)' : 'Approve')),
               if (c['kyc'] != 'rejected') OutlinedButton(
                 onPressed: () => _do(() => api.adminSetKyc(c['id'] as String, 'rejected'), '${c['name']} rejected'),
                 child: Text(c['kyc'] == 'approved' ? 'Suspend' : 'Reject')),
@@ -291,18 +322,37 @@ class _HostDashboardState extends State<HostDashboard> {
               IconButton(tooltip: 'Call', icon: const Icon(Icons.call, color: kBrand), onPressed: () => callNumber(c['phone'] as String?)),
               IconButton(tooltip: 'Chat', icon: const Icon(Icons.chat_bubble_outline, color: kBrand),
                   onPressed: () => _chatWith(c['user_id'] as String?, 'captain', c['name'] as String, c['phone'] as String?)),
+              IconButton(tooltip: 'Delete profile', icon: const Icon(Icons.delete_forever, color: kBad),
+                  onPressed: () => _deleteCaptain(c)),
             ]),
           ])),
         )];
 
   bool _hasDoc(Map<String, dynamic> c, DocType d) => (c['documents'] as Map?)?.containsKey(d.wire) ?? false;
   int _docCount(Map<String, dynamic> c) => DocType.values.where((d) => _hasDoc(c, d)).length;
+  List<DocType> _needDocs(Map<String, dynamic> c) {
+    final req = (c['required_documents'] as List?)?.map((e) => DocType.parse(e as String)).whereType<DocType>().toList();
+    return req ?? DocType.requiredFor(c['product'] as String, vehicleClass: c['vehicle_class'] as String?);
+  }
+
+  final _avatarUrls = <String, Future<String>>{};
+  Widget _avatar(Map<String, dynamic> c, {double r = 22}) {
+    final path = (c['documents'] as Map?)?['profile_photo'] as String?;
+    final boda = c['product'] == 'boda';
+    final fallback = CircleAvatar(radius: r, backgroundColor: boda ? kBrand2 : const Color(0xFF1565C0),
+        child: Icon(boda ? Icons.two_wheeler : Icons.directions_car_filled, color: Colors.white, size: r));
+    if (path == null) return fallback;
+    final f = _avatarUrls.putIfAbsent(path, () => api.documentUrl(path));
+    return FutureBuilder<String>(future: f, builder: (_, snap) => snap.hasData
+        ? CircleAvatar(radius: r, backgroundImage: NetworkImage(snap.data!))
+        : fallback);
+  }
 
   /// Opens each uploaded photo through a 10-minute private link.
   Future<void> _showDocuments(Map<String, dynamic> c) async {
     final docs = Map<String, dynamic>.from((c['documents'] as Map?) ?? const {});
     final urls = <DocType, String>{};
-    for (final d in DocType.values) {
+    for (final d in _needDocs(c)) {
       final path = docs[d.wire];
       if (path == null) continue;
       try { urls[d] = await api.documentUrl(path as String); } catch (_) {}
@@ -317,7 +367,7 @@ class _HostDashboardState extends State<HostDashboard> {
           trailing: IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(ctx)),
         ),
         Flexible(child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), children: [
-          for (final d in DocType.values) Padding(
+          for (final d in _needDocs(c)) Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(d.label, style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -479,6 +529,8 @@ class _HostDashboardState extends State<HostDashboard> {
             IconButton(tooltip: 'Call', icon: const Icon(Icons.call, color: kBrand), onPressed: () => callNumber(r['phone'] as String?)),
             IconButton(tooltip: 'Chat', icon: const Icon(Icons.chat_bubble_outline, color: kBrand),
                 onPressed: () => _chatWith(r['user_id'] as String?, 'rides', r['name'] as String, r['phone'] as String?)),
+            IconButton(tooltip: 'Delete profile', icon: const Icon(Icons.delete_forever, color: kBad),
+                onPressed: () => _deleteRider(r)),
             r['blocked'] == true
               ? OutlinedButton(onPressed: () => _do(() => api.adminSetRiderBlocked(r['id'] as String, false), '${r['name']} restored'),
                   child: const Text('Restore'))
@@ -677,7 +729,7 @@ class _HostDashboardState extends State<HostDashboard> {
     final pins = <MapPin>[
       for (final c in caps)
         if (d(c['lat']) != null && (c['status'] == 'online' || c['status'] == 'on_trip'))
-          MapPin('c-${c['id']}', GeoPoint(d(c['lat'])!, d(c['lng'])!), PinKind.captain,
+          MapPin('c-${c['id']}', GeoPoint(d(c['lat'])!, d(c['lng'])!), c['product'] == 'boda' ? PinKind.bike : PinKind.car,
               label: '${(c['name'] as String).split(' ').first}${c['status'] == 'on_trip' ? ' (busy)' : ''}'),
       for (final l in links)
         MapPin('p-${l['trip_id']}', GeoPoint(d(l['pickup_lat'])!, d(l['pickup_lng'])!), PinKind.rider,
@@ -688,7 +740,7 @@ class _HostDashboardState extends State<HostDashboard> {
       ClipRRect(borderRadius: BorderRadius.circular(14), child: SizedBox(height: 300, child: OriwaMap(
         center: const GeoPoint(kIshakaLat, kIshakaLng), zoom: 13, controller: _liveMap, pins: pins,
       ))),
-      _hint('Blue = captains (busy when on a trip), purple = passengers waiting or riding. '
+      _hint('🏍 bike = boda riders, 🚗 car = car drivers (busy when on a trip), purple = passengers waiting or riding. '
           '$free captain${free == 1 ? '' : 's'} free right now. Tap a passenger to act.'),
       if (links.isEmpty) _hint('No live trips at the moment.'),
       for (final l in links) _card(Padding(padding: const EdgeInsets.all(12), child: Column(
@@ -777,6 +829,26 @@ class _HostDashboardState extends State<HostDashboard> {
   }
 
   // ------------------------------------------------------------ dispatch settings
+  Widget _floatsCard(Map<String, dynamic> o) => _card(ListTile(
+        title: const Text('Wallet minimums', style: TextStyle(fontWeight: FontWeight.w800)),
+        subtitle: Text('Go online: boda ${formatUgx((o['min_online_boda'] as num?) ?? 1000)} · car ${formatUgx((o['min_online_car'] as num?) ?? 5000)}\n'
+            'Cash trips: boda ${formatUgx((o['cash_min_boda'] as num?) ?? 1000)} · car ${formatUgx((o['cash_min_car'] as num?) ?? 5000)}\n'
+            'A top-up that reaches the minimum puts a ready captain online automatically.'),
+        isThreeLine: true,
+        trailing: const Icon(Icons.edit),
+        onTap: () async {
+          final v = await _form('Wallet minimums (UGX)', {
+            'Boda rider — go online': '${o['min_online_boda'] ?? 1000}',
+            'Car driver — go online': '${o['min_online_car'] ?? 5000}',
+            'Boda rider — cash trips': '${o['cash_min_boda'] ?? 1000}',
+            'Car driver — cash trips': '${o['cash_min_car'] ?? 5000}',
+          });
+          if (v == null) return;
+          await _do(() => api.adminSetFloats(minOnlineBoda: _int(v['Boda rider — go online']), minOnlineCar: _int(v['Car driver — go online']),
+              cashMinBoda: _int(v['Boda rider — cash trips']), cashMinCar: _int(v['Car driver — cash trips'])), 'Minimums saved');
+        },
+      ));
+
   Widget _dispatchCard(Map<String, dynamic> o) => _card(ListTile(
         title: const Text('Dispatch rules', style: TextStyle(fontWeight: FontWeight.w800)),
         subtitle: Text('Mode: ${switch (o['dispatch_mode']) {
@@ -930,6 +1002,172 @@ class _HostDashboardState extends State<HostDashboard> {
     if (pt == null) { _snack('Tap the map to pin the place'); return; }
     await _do(() => api.adminSavePlace(id: p?['id'] as String?, name: name.text.trim(), area: area.text.trim(),
         lat: pt.lat, lng: pt.lng, active: active), 'Place saved');
+  }
+
+
+  // ------------------------------------------------------------ delete profiles
+  Future<bool> _confirmDelete(String who, String what) async {
+    final reason = TextEditingController();
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      icon: const Icon(Icons.warning_amber, color: kBad, size: 36),
+      title: Text('Delete $who?'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(what),
+        TextField(controller: reason, decoration: const InputDecoration(labelText: 'Reason (kept in the backup log)')),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep')),
+        FilledButton(style: FilledButton.styleFrom(backgroundColor: kBad), onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete')),
+      ],
+    ));
+    _lastReason = reason.text.trim();
+    return ok == true;
+  }
+  String _lastReason = '';
+
+  Future<void> _deleteCaptain(Map<String, dynamic> c) async {
+    if (!await _confirmDelete(c['name'] as String,
+        'Their profile, photos and wallet are removed. Their trips move to the Backup tab. They can register again later.')) return;
+    final paths = [for (final v in ((c['documents'] as Map?) ?? const {}).values) v as String];
+    await _do(() => api.adminDeleteCaptain(c['id'] as String, paths, _lastReason.isEmpty ? null : _lastReason),
+        '${c['name']} deleted');
+  }
+
+  Future<void> _deleteRider(Map<String, dynamic> r) async {
+    if (!await _confirmDelete(r['name'] as String,
+        'Their rider profile is removed and their trips move to the Backup tab. They can register again later.')) return;
+    await _do(() => api.adminDeleteRider(r['id'] as String, _lastReason.isEmpty ? null : _lastReason), '${r['name']} deleted');
+  }
+
+  // ------------------------------------------------------------ archive + backups
+  static const _csvCols = ['trip_id', 'status', 'product', 'vehicle_class', 'payment_method', 'fare', 'discount', 'commission',
+    'rider_name', 'rider_phone', 'captain_name', 'captain_phone', 'pickup', 'dropoff', 'requested_at', 'completed_at'];
+
+  String _csv(List<Map<String, dynamic>> rows) {
+    String cell(dynamic v) {
+      final s = (v ?? '').toString();
+      return s.contains(RegExp('[",\n]')) ? '"${s.replaceAll('"', '""')}"' : s;
+    }
+    return [
+      _csvCols.join(','),
+      for (final r in rows) _csvCols.map((k) => cell(r[k] ?? r[k == 'pickup' ? 'pickup_label' : k == 'dropoff' ? 'dropoff_label' : k])).join(','),
+    ].join('\n');
+  }
+
+  String _stamp() {
+    final n = DateTime.now();
+    String two(int x) => x.toString().padLeft(2, '0');
+    return '${n.year}-${two(n.month)}-${two(n.day)}_${two(n.hour)}${two(n.minute)}';
+  }
+
+  /// Move finished trips off the dashboard into the archive, and save a CSV copy in the backup folder.
+  Future<void> _clearTrips(List<String>? ids) async {
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(ids == null ? 'Clear all finished trips?' : 'Move this trip to the backup?'),
+      content: const Text('They leave the dashboard but are kept in the Backup tab and saved as a CSV file in the backup folder.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Clear')),
+      ],
+    ));
+    if (ok != true) return;
+    try {
+      final rows = await api.adminArchiveTrips(ids: ids);
+      if (rows.isNotEmpty) await api.uploadBackup('cleared_${_stamp()}.csv', _csv(rows));
+      _snack('${rows.length} trip${rows.length == 1 ? '' : 's'} moved to the backup');
+      _refresh();
+      setState(() => _backups = null);
+    } on OriwaException catch (e) {
+      _snack(e.message);
+    }
+  }
+
+  Future<void> _backupAll() async {
+    try {
+      final rows = await api.allArchivedTrips();
+      await api.uploadBackup('full_archive_${_stamp()}.csv', _csv(rows));
+      _snack('Saved ${rows.length} archived trips to the backup folder');
+      setState(() => _backups = null);
+    } on OriwaException catch (e) {
+      _snack(e.message);
+    } catch (_) {
+      _snack('Backup failed — check your connection');
+    }
+  }
+
+  Future<List<FileObject>>? _backups;
+
+  List<Widget> _backup(List<Map<String, dynamic>> archive, int count, List<Map<String, dynamic>> deleted) {
+    _backups ??= api.listBackups();
+    return [
+      _card(Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Icon(Icons.folder_zip, color: kAccent),
+          const SizedBox(width: 8),
+          const Expanded(child: Text('Backup folder', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
+          IconButton(icon: const Icon(Icons.refresh), onPressed: () => setState(() => _backups = api.listBackups())),
+        ]),
+        const Text('CSV files of cleared trips. Only Oriwa Host admins can open them. Open one to download or share it.',
+            style: TextStyle(color: Colors.black54, fontSize: 12.5)),
+        const SizedBox(height: 8),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(backgroundColor: kBrand),
+          onPressed: _backupAll, icon: const Icon(Icons.save_alt),
+          label: Text('Save full archive now ($count trips)')),
+        const SizedBox(height: 6),
+        FutureBuilder<List<FileObject>>(
+          future: _backups,
+          builder: (_, snap) {
+            if (snap.connectionState != ConnectionState.done) {
+              return const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator());
+            }
+            final files = (snap.data ?? const <FileObject>[]).where((f) => f.name.endsWith('.csv')).toList();
+            if (files.isEmpty) return const Text('No backup files yet.', style: TextStyle(color: Colors.black54));
+            return Column(children: [
+              for (final f in files) ListTile(
+                dense: true, contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.description, color: kBrand),
+                title: Text(f.name),
+                subtitle: Text(f.createdAt ?? ''),
+                trailing: const Icon(Icons.open_in_new),
+                onTap: () async {
+                  try {
+                    final url = await api.backupUrl(f.name);
+                    await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+                  } catch (_) { _snack('Could not open the file'); }
+                },
+              ),
+            ]);
+          },
+        ),
+      ]))),
+      Padding(padding: const EdgeInsets.fromLTRB(4, 12, 4, 6),
+          child: Text('Archived trips ($count)', style: const TextStyle(fontWeight: FontWeight.w800))),
+      if (archive.isEmpty) _hint('Nothing archived yet. Use “Clear finished trips” on the Trips tab.'),
+      for (final a in archive) _card(ListTile(
+        dense: true,
+        leading: Icon(a['product'] == 'boda' ? Icons.two_wheeler : Icons.directions_car_filled,
+            color: a['product'] == 'boda' ? kBrand2 : const Color(0xFF1565C0)),
+        title: Text('${a['rider_name'] ?? '—'} ↔ ${a['captain_name'] ?? 'no captain'}', maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Text('${a['pickup_label'] ?? ''} → ${a['dropoff_label'] ?? ''} · ${_when(a['requested_at'])} · ${a['reason'] ?? ''}',
+            maxLines: 2, overflow: TextOverflow.ellipsis),
+        trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Text(formatUgx((a['fare'] as num?) ?? 0), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
+          Text('${a['status']}', style: TextStyle(fontSize: 11, color: _statusColor(a['status'] as String? ?? ''))),
+        ]),
+      )),
+      if (deleted.isNotEmpty) ...[
+        const Padding(padding: EdgeInsets.fromLTRB(4, 12, 4, 6),
+            child: Text('Deleted profiles', style: TextStyle(fontWeight: FontWeight.w800))),
+        for (final d in deleted) _card(ListTile(
+          dense: true,
+          leading: Icon(d['kind'] == 'captain' ? Icons.badge : Icons.person, color: Colors.black45),
+          title: Text('${d['name'] ?? '—'} · ${d['kind']}'),
+          subtitle: Text('${d['phone'] ?? ''} · deleted ${_when(d['deleted_at'])}${d['reason'] != null ? ' · ${d['reason']}' : ''}'),
+        )),
+      ],
+    ];
   }
 
 }

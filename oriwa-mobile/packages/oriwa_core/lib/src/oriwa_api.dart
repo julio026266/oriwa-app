@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -330,6 +331,57 @@ class OriwaApi {
         {'p_user': userId, 'p_app': app, 'p_subject': subject, 'p_body': body}) as Map);
     return row['id'] as String;
   }
+
+  /// Clear finished trips into the archive; returns the archived rows (for a CSV backup).
+  Future<List<Map<String, dynamic>>> adminArchiveTrips({List<String>? ids, DateTime? before}) async {
+    final j = await _rpc('admin_archive_trips', {
+      if (ids != null) 'p_ids': ids,
+      if (before != null) 'p_before': before.toUtc().toIso8601String(),
+    });
+    return [for (final x in (j as List)) Map<String, dynamic>.from(x as Map)];
+  }
+  Future<void> adminDeleteRider(String riderId, [String? reason]) =>
+      _rpc('admin_delete_rider', {'p_rider': riderId, 'p_reason': reason});
+  /// Removes the captain's photos from storage first, then the profile.
+  Future<void> adminDeleteCaptain(String captainId, List<String> photoPaths, [String? reason]) async {
+    if (photoPaths.isNotEmpty) {
+      try { await db.storage.from(docsBucket).remove(photoPaths); } catch (_) {}
+    }
+    await _rpc('admin_delete_captain', {'p_captain': captainId, 'p_reason': reason});
+  }
+  Future<void> adminSetFloats({int? minOnlineBoda, int? minOnlineCar, int? cashMinBoda, int? cashMinCar}) =>
+      _rpc('admin_set_floats', {
+        'p_min_online_boda': minOnlineBoda, 'p_min_online_car': minOnlineCar,
+        'p_cash_min_boda': cashMinBoda, 'p_cash_min_car': cashMinCar,
+      });
+
+  // Trip backups: CSV files in the private `trip-backups` bucket (Host admins only).
+  static const backupsBucket = 'trip-backups';
+  Future<List<Map<String, dynamic>>> allArchivedTrips() async {
+    final rows = await db.from('trip_archive')
+        .select('trip_id, archived_at, reason, status, product, vehicle_class, payment_method, fare, discount, commission, '
+            'rider_name, rider_phone, captain_name, captain_phone, pickup_label, dropoff_label, requested_at, completed_at')
+        .order('requested_at', ascending: false).limit(5000);
+    return [for (final r in rows) Map<String, dynamic>.from(r)];
+  }
+  Future<String> uploadBackup(String name, String csv) async {
+    try {
+      await db.storage.from(backupsBucket).uploadBinary(name, Uint8List.fromList(utf8.encode(csv)),
+          fileOptions: const FileOptions(contentType: 'text/csv', upsert: true));
+    } on StorageException catch (e) {
+      throw OriwaException('Backup upload failed: ${e.message}');
+    }
+    return name;
+  }
+  Future<List<FileObject>> listBackups() async {
+    try {
+      return await db.storage.from(backupsBucket).list(searchOptions: const SearchOptions(limit: 200,
+          sortBy: SortBy(column: 'created_at', order: 'desc')));
+    } on StorageException catch (e) {
+      throw OriwaException(e.message);
+    }
+  }
+  Future<String> backupUrl(String name) => db.storage.from(backupsBucket).createSignedUrl(name, 600);
 
   Future<void> signOut() => db.auth.signOut();
 }

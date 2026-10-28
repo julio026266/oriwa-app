@@ -19,7 +19,7 @@ class GeoPoint {
   int get hashCode => Object.hash(lat, lng);
 }
 
-enum PinKind { pickup, dropoff, captain, place, rider }
+enum PinKind { pickup, dropoff, captain, place, rider, bike, car }
 
 class MapPin {
   const MapPin(this.id, this.at, this.kind, {this.label, this.onTap});
@@ -101,6 +101,8 @@ class _OriwaMapState extends State<OriwaMap> {
         PinKind.captain => gm.BitmapDescriptor.hueAzure,
         PinKind.rider => gm.BitmapDescriptor.hueViolet,
         PinKind.place => gm.BitmapDescriptor.hueYellow,
+        PinKind.bike => gm.BitmapDescriptor.hueAzure,
+        PinKind.car => gm.BitmapDescriptor.hueRose,
       };
 
   @override
@@ -124,7 +126,8 @@ class _OriwaMapState extends State<OriwaMap> {
               markerId: gm.MarkerId(p.id),
               position: gm.LatLng(p.at.lat, p.at.lng),
               icon: gm.BitmapDescriptor.defaultMarkerWithHue(_hue(p.kind)),
-              infoWindow: p.label == null ? gm.InfoWindow.noText : gm.InfoWindow(title: p.label),
+              infoWindow: p.label == null ? gm.InfoWindow.noText
+                  : gm.InfoWindow(title: '${p.kind == PinKind.bike ? '🏍 ' : p.kind == PinKind.car ? '🚗 ' : ''}${p.label}'),
               onTap: p.onTap,
             ),
         },
@@ -159,6 +162,8 @@ class _OriwaMapState extends State<OriwaMap> {
       PinKind.captain => (kBrand2, Icons.two_wheeler),
       PinKind.rider => (const Color(0xFF6A4BC4), Icons.person_pin_circle),
       PinKind.place => (kWarn, Icons.place),
+      PinKind.bike => (kBrand2, Icons.two_wheeler),
+      PinKind.car => (const Color(0xFF1565C0), Icons.directions_car_filled),
     };
     return fm.Marker(
       point: ll.LatLng(p.at.lat, p.at.lng), width: 120, height: 58, alignment: Alignment.topCenter,

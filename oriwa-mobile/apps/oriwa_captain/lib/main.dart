@@ -125,15 +125,16 @@ class _RegisterCaptainState extends State<RegisterCaptain> {
         appBar: AppBar(title: const Text('Become an Oriwa Captain'), backgroundColor: kBrand, foregroundColor: Colors.white,
             actions: [IconButton(onPressed: api.signOut, icon: const Icon(Icons.logout), tooltip: 'Sign out')]),
         body: ListView(padding: const EdgeInsets.all(18), children: [
-          const Text('Step 1 of 2 — your details. Next you\'ll add photos of your licence, National ID and vehicle.',
+          const Text('Step 1 of 2 — your details. Next you\'ll add your profile photo, licence and National ID '
+              '(car and truck drivers also add vehicle photos).',
               style: TextStyle(fontSize: 15)),
           const SizedBox(height: 14),
           _field(f['name']!, 'Full name'),
           _field(f['phone']!, 'Phone (mobile money)', kb: TextInputType.phone, hint: '0772 123456'),
           Padding(padding: const EdgeInsets.only(bottom: 10), child: SegmentedButton<String>(
             segments: const [
-              ButtonSegment(value: 'boda', label: Text('Boda'), icon: Icon(Icons.two_wheeler)),
-              ButtonSegment(value: 'car', label: Text('Car'), icon: Icon(Icons.directions_car)),
+              ButtonSegment(value: 'boda', label: Text('Boda rider'), icon: Icon(Icons.two_wheeler)),
+              ButtonSegment(value: 'car', label: Text('Car driver'), icon: Icon(Icons.directions_car)),
               ButtonSegment(value: 'truck', label: Text('Truck'), icon: Icon(Icons.local_shipping)),
             ],
             selected: {product},
@@ -223,6 +224,8 @@ class _CaptainHomeState extends State<CaptainHome> {
   List<Trip> offers = [];
   List<Trip> active = [];
   int openCount = 0;
+  List<OpenTrip> openList = const [];
+  String? avatarUrl;
   List<({String id, String title, String? body})> banners = const [];
   AppConfig? cfg;
   int offerSeconds = 30, boardRefresh = 30;
@@ -270,6 +273,11 @@ class _CaptainHomeState extends State<CaptainHome> {
     try {
       final d = await api.myDocuments(widget.captainId);
       if (mounted) setState(() => docs = d);
+      final photo = d[DocType.profilePhoto];
+      if (photo != null) {
+        final url = await api.documentUrl(photo);
+        if (mounted) setState(() => avatarUrl = url);
+      }
     } catch (_) {}
   }
 
@@ -310,7 +318,7 @@ class _CaptainHomeState extends State<CaptainHome> {
     if (!_idle) return;
     try {
       final list = await api.openTrips();
-      if (mounted) setState(() => openCount = list.length);
+      if (mounted) setState(() { openCount = list.length; openList = list; });
     } catch (_) {}
   }
 
@@ -386,15 +394,22 @@ class _CaptainHomeState extends State<CaptainHome> {
   @override
   Widget build(BuildContext context) {
     final c = me;
-    final missingDocs = DocType.values.where((d) => !docs.containsKey(d)).toList();
-    return Scaffold(
+    final needDocs = c == null ? DocType.values : DocType.requiredFor(c.product, vehicleClass: c.vehicleClass);
+    final missingDocs = needDocs.where((d) => !docs.containsKey(d)).toList();
+    return ExitGuard(appName: 'Oriwa Captain', child: Scaffold(
       appBar: AppBar(
         backgroundColor: kBrand, foregroundColor: Colors.white,
         titleSpacing: 8,
         title: Row(children: [
-          const OriwaMark(brand: OriwaBrand.captain, size: 34),
+          avatarUrl == null
+              ? const OriwaMark(brand: OriwaBrand.captain, size: 34)
+              : CircleAvatar(radius: 18, backgroundColor: kAccent, backgroundImage: NetworkImage(avatarUrl!)),
           const SizedBox(width: 8),
-          Expanded(child: Text(c == null ? 'Oriwa Captain' : c.name, overflow: TextOverflow.ellipsis)),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(c == null ? 'Oriwa Captain' : c.name, overflow: TextOverflow.ellipsis),
+            if (c != null) Text(captainRole(c.product, c.vehicleClass),
+                style: const TextStyle(fontSize: 12, color: Colors.white70)),
+          ])),
         ]),
         actions: [
           IconButton(icon: const Icon(Icons.support_agent), tooltip: 'Help & Support',
@@ -425,20 +440,20 @@ class _CaptainHomeState extends State<CaptainHome> {
                 const SizedBox(height: 12),
                 if (active.isNotEmpty) _activeCard(active.first)
                 else if (_offer != null) _offerCard(_offer!)
-                else if (missingDocs.isNotEmpty) _documentsCard(missingDocs, approved: c.approved)
+                else if (missingDocs.isNotEmpty) _documentsCard(needDocs, missingDocs, approved: c.approved)
                 else if (!c.approved) _kycCard(c)
                 else if (!c.online) _safetyCard()
                 else _waitingCard(),
                 const SizedBox(height: 12),
                 _walletCard(),
-                if (c.approved) ...[const SizedBox(height: 12), _vehicleCard(c)],
+                if (c.approved && (c.product != 'boda' || c.vehicleClass != null)) ...[const SizedBox(height: 12), _vehicleCard(c)],
                 if (missingDocs.isEmpty && c.approved) ...[
                   const SizedBox(height: 12),
-                  _documentsSummary(),
+                  _documentsSummary(needDocs),
                 ],
               ]),
             ),
-    );
+    ));
   }
 
   Widget _card({required Widget child, Color? border}) => Container(
@@ -452,11 +467,17 @@ class _CaptainHomeState extends State<CaptainHome> {
     final color = c.onTrip ? kAccent : c.online ? kGood : Colors.black38;
     final label = c.onTrip ? 'On a trip' : c.online ? 'Online' : 'Offline';
     return _card(child: Row(children: [
-      CircleAvatar(radius: 7, backgroundColor: color),
-      const SizedBox(width: 10),
+      Stack(clipBehavior: Clip.none, children: [
+        CircleAvatar(radius: 22, backgroundColor: c.product == 'boda' ? kBrand2 : const Color(0xFF1565C0),
+            child: Icon(c.product == 'boda' ? Icons.two_wheeler : (c.vehicleClass ?? '').contains('truck')
+                ? Icons.local_shipping : Icons.directions_car_filled, color: Colors.white)),
+        Positioned(right: -2, bottom: -2, child: CircleAvatar(radius: 7, backgroundColor: Colors.white,
+            child: CircleAvatar(radius: 5, backgroundColor: color))),
+      ]),
+      const SizedBox(width: 12),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-        Text('${c.product} · ${c.plate ?? ''}${c.helmet != null ? ' · ${c.helmet}' : ''} · ★ ${c.rating.toStringAsFixed(1)}',
+        Text('$label · ${captainRole(c.product, c.vehicleClass)}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+        Text('${c.plate ?? ''}${c.helmet != null && c.product == 'boda' ? ' · ${c.helmet}' : ''} · ★ ${c.rating.toStringAsFixed(1)}',
             style: const TextStyle(color: Colors.black54)),
       ])),
       if (c.online && active.isEmpty)
@@ -465,7 +486,7 @@ class _CaptainHomeState extends State<CaptainHome> {
   }
 
   // ---------------------------------------------------------------- documents
-  Widget _documentsCard(List<DocType> missing, {required bool approved}) => _card(
+  Widget _documentsCard(List<DocType> needDocs, List<DocType> missing, {required bool approved}) => _card(
         border: approved ? null : kAccent,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(approved ? 'Add your documents' : 'Step 2 of 2 — photos',
@@ -473,10 +494,11 @@ class _CaptainHomeState extends State<CaptainHome> {
           const SizedBox(height: 4),
           Text(approved
               ? 'Oriwa Host now keeps these on file for every captain. Please add the missing ones.'
-              : 'Oriwa Host checks these before approving you. Use clear, well-lit photos.',
+              : 'Oriwa Host checks these before approving you. Use clear, well-lit photos.'
+                '${needDocs.length == 3 ? ' Boda riders don\'t need bike photos — just you, your licence and ID.' : ''}',
               style: const TextStyle(color: Colors.black54)),
           const SizedBox(height: 10),
-          for (final d in DocType.values) _docTile(d),
+          for (final d in needDocs) _docTile(d),
           if (missing.isEmpty) const Padding(
             padding: EdgeInsets.only(top: 8),
             child: Text('All photos added — waiting for Oriwa Host.', style: TextStyle(color: kGood, fontWeight: FontWeight.w700)),
@@ -501,11 +523,11 @@ class _CaptainHomeState extends State<CaptainHome> {
     );
   }
 
-  Widget _documentsSummary() => _card(child: ExpansionTile(
+  Widget _documentsSummary(List<DocType> needDocs) => _card(child: ExpansionTile(
         tilePadding: EdgeInsets.zero,
         title: const Text('My documents', style: TextStyle(fontWeight: FontWeight.w800)),
-        subtitle: const Text('Licence, National ID and vehicle photos on file'),
-        children: [for (final d in DocType.values) _docTile(d)],
+        subtitle: Text('${needDocs.map((d) => d.label).join(', ')} on file'),
+        children: [for (final d in needDocs) _docTile(d)],
       ));
 
   Widget _walletCard() {
@@ -519,11 +541,18 @@ class _CaptainHomeState extends State<CaptainHome> {
         FilledButton(style: FilledButton.styleFrom(backgroundColor: kAccent, foregroundColor: kAccentInk),
             onPressed: busy ? null : _topUp, child: const Text('Top up')),
       ]),
-      if (w < kWalletMinCash) const Padding(
-        padding: EdgeInsets.only(top: 8),
-        child: Text('Below UGX 5,000 — you get mobile-money rides only. Top up to take cash rides.',
-            style: TextStyle(color: kWarn, fontWeight: FontWeight.w600)),
-      ),
+      Builder(builder: (_) {
+        final product = me?.product ?? 'boda';
+        final need = cfg?.minOnline(product) ?? (product == 'boda' ? 1000 : 5000);
+        return Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(w < need
+              ? 'Top up to at least ${formatUgx(need)} to go online — once you reach it you go online automatically '
+                '(after today\'s safety check).'
+              : '${captainRole(product)}s need ${formatUgx(need)} to stay online and take cash trips.',
+              style: TextStyle(color: w < need ? kWarn : Colors.black54, fontWeight: FontWeight.w600)),
+        );
+      }),
     ]));
   }
 
@@ -535,7 +564,8 @@ class _CaptainHomeState extends State<CaptainHome> {
             ? 'Oriwa Host could not verify your details. Retake any unclear photo below, or visit the Oriwa office in Ishaka.'
             : 'Oriwa Host is checking your details and photos. This screen updates by itself once you are approved.',
             style: const TextStyle(color: Colors.black54)),
-        if (c.kyc == 'rejected') ...[const SizedBox(height: 8), for (final d in DocType.values) _docTile(d)],
+        if (c.kyc == 'rejected') ...[const SizedBox(height: 8),
+          for (final d in DocType.requiredFor(c.product, vehicleClass: c.vehicleClass)) _docTile(d)],
       ]));
 
   Widget _safetyCard() {
@@ -543,11 +573,12 @@ class _CaptainHomeState extends State<CaptainHome> {
     Widget tick(String label, bool v, ValueChanged<bool> on) =>
         CheckboxListTile(value: v || done, onChanged: done ? null : (x) => on(x ?? false), title: Text(label),
             controlAffinity: ListTileControlAffinity.leading, contentPadding: EdgeInsets.zero, activeColor: kBrand);
+    final boda = (me?.product ?? 'boda') == 'boda';
     return _card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(done ? 'Safety check done for today' : 'Daily safety check', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-      tick('Reflective jacket on', jacket, (v) => setState(() => jacket = v)),
-      tick('Primary helmet secure', helmet, (v) => setState(() => helmet = v)),
-      tick('Spare passenger helmet', spare, (v) => setState(() => spare = v)),
+      tick(boda ? 'Reflective jacket on' : 'Seatbelts working for every seat', jacket, (v) => setState(() => jacket = v)),
+      tick(boda ? 'Primary helmet secure' : 'Lights, brakes and tyres checked', helmet, (v) => setState(() => helmet = v)),
+      tick(boda ? 'Spare passenger helmet' : 'Valid insurance sticker and documents in the car', spare, (v) => setState(() => spare = v)),
       const SizedBox(height: 8),
       SizedBox(width: double.infinity, child: FilledButton(
         style: FilledButton.styleFrom(backgroundColor: done ? kBrand : kAccent, foregroundColor: done ? Colors.white : kAccentInk,
@@ -562,6 +593,8 @@ class _CaptainHomeState extends State<CaptainHome> {
 
   Widget _waitingCard() => _card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text("You're online", style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 8),
+        _nearbyRequests(),
         const SizedBox(height: 6),
         const Text('Requests go to the nearest free captains first; among captains equally close, whoever has waited longest gets it.',
             style: TextStyle(color: Colors.black54)),
@@ -575,6 +608,44 @@ class _CaptainHomeState extends State<CaptainHome> {
           label: Text(openCount == 0 ? 'Open requests' : 'Open requests ($openCount waiting)'),
         )),
       ]));
+
+  /// Passengers waiting for this captain's kind of vehicle (boda requests for boda riders,
+  /// car requests for car drivers), refreshed every 30 seconds.
+  Widget _nearbyRequests() {
+    final boda = (me?.product ?? 'boda') == 'boda';
+    final title = (me?.vehicleClass ?? '').contains('truck') ? 'Truck orders waiting'
+        : boda ? 'Boda requests near you' : 'Car requests near you';
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: const Color(0xFFF2F5F1), borderRadius: BorderRadius.circular(12)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(boda ? Icons.two_wheeler : Icons.directions_car_filled, color: kBrand, size: 20),
+          const SizedBox(width: 6),
+          Expanded(child: Text('$title (${openList.length})', style: const TextStyle(fontWeight: FontWeight.w800))),
+          IconButton(visualDensity: VisualDensity.compact, icon: const Icon(Icons.refresh, size: 20), onPressed: _refreshBoardCount),
+        ]),
+        if (openList.isEmpty) const Text('No passengers waiting right now. New requests also ring your phone.',
+            style: TextStyle(color: Colors.black54, fontSize: 12.5)),
+        for (final t in openList.take(5)) Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Row(children: [
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${t.pickupLabel ?? 'Pickup'} → ${t.dropoffLabel ?? 'Drop-off'}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w700)),
+              Text('${formatUgx(t.fare)} · ${t.paymentMethod.label} · ${t.awayLabel} · ${t.waitingLabel}',
+                  style: const TextStyle(color: Colors.black54, fontSize: 12)),
+            ])),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: kAccent, foregroundColor: kAccentInk, visualDensity: VisualDensity.compact),
+              onPressed: busy ? null : () => _run(() => api.claimTrip(t.id), 'Passenger picked — head to the pickup'),
+              child: const Text('Pick'),
+            ),
+          ]),
+        ),
+      ]),
+    );
+  }
 
   Widget _offerCard(Trip t) {
     final total = offerSeconds.toDouble();

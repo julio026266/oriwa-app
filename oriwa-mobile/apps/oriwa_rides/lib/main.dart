@@ -159,7 +159,7 @@ class _RiderShellState extends State<RiderShell> {
           onBook: book, onHelp: () => _openHelp(context)),
       AccountTab(name: widget.riderName, phone: widget.phone, config: config),
     ];
-    return Scaffold(
+    return ExitGuard(appName: 'Oriwa Rides', child: Scaffold(
       backgroundColor: _soft,
       body: SafeArea(child: IndexedStack(index: tab, children: pages)),
       bottomNavigationBar: NavigationBar(
@@ -172,7 +172,7 @@ class _RiderShellState extends State<RiderShell> {
           NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'My Account'),
         ],
       ),
-    );
+    ));
   }
 }
 
@@ -607,6 +607,9 @@ class _BookingPageState extends State<BookingPage> {
   _Field editing = _Field.dropoff;
   bool searching = true;
   final _query = TextEditingController();
+  late final _pickupCtl = TextEditingController(text: pickupLabel);
+  final _dropCtl = TextEditingController();
+  final _pickupFocus = FocusNode(), _dropFocus = FocusNode();
   late List<Place> results = _starter;
   Timer? _debounce;
 
@@ -642,11 +645,23 @@ class _BookingPageState extends State<BookingPage> {
   @override
   void initState() {
     super.initState();
+    _pickupFocus.addListener(() {
+      if (_pickupFocus.hasFocus) {
+        setState(() { editing = _Field.pickup; results = _starter; });
+        _pickupCtl.selection = TextSelection(baseOffset: 0, extentOffset: _pickupCtl.text.length);
+      }
+    });
+    _dropFocus.addListener(() {
+      if (_dropFocus.hasFocus) setState(() { editing = _Field.dropoff; results = _starter; });
+    });
     if (widget.resume != null) {
       searching = false;
       _follow(widget.resume!);
     } else {
       _locate();
+      if (!widget.scheduleFirst) {
+        WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted && searching) _dropFocus.requestFocus(); });
+      }
       if (widget.scheduleFirst) {
         WidgetsBinding.instance.addPostFrameCallback((_) => _pickSchedule());
       }
@@ -656,6 +671,7 @@ class _BookingPageState extends State<BookingPage> {
   @override
   void dispose() {
     _tripSub?.cancel(); _capSub?.cancel(); _nudge?.cancel(); _debounce?.cancel();
+    _pickupFocus.dispose(); _dropFocus.dispose();
     super.dispose();
   }
 
@@ -665,10 +681,14 @@ class _BookingPageState extends State<BookingPage> {
   Future<void> _locate() async {
     final p = await currentLatLng();
     if (p == null || !mounted) return;
-    setState(() { pickup = GeoPoint(p.lat, p.lng); pickupLabel = 'My location'; });
+    setState(() { pickup = GeoPoint(p.lat, p.lng); pickupLabel = 'Current location'; });
+    if (!_pickupFocus.hasFocus) _pickupCtl.text = pickupLabel;
     try { map.move(pickup, 15); } catch (_) {}
     final n = await PlaceSearch.nameFor(p.lat, p.lng);
-    if (n != null && mounted && pickupLabel == 'My location') setState(() => pickupLabel = n);
+    if (n != null && mounted && pickupLabel == 'Current location') {
+      setState(() => pickupLabel = 'Current location · $n');
+      if (!_pickupFocus.hasFocus) _pickupCtl.text = pickupLabel;
+    }
     _refreshQuotes();
   }
 
@@ -686,10 +706,10 @@ class _BookingPageState extends State<BookingPage> {
   void _choose(Place p) {
     setState(() {
       if (editing == _Field.pickup) {
-        pickup = GeoPoint(p.lat, p.lng); pickupLabel = p.name;
+        pickup = GeoPoint(p.lat, p.lng); pickupLabel = p.name; _pickupCtl.text = p.name;
         editing = _Field.dropoff;
       } else {
-        dropoff = GeoPoint(p.lat, p.lng); dropoffLabel = p.name;
+        dropoff = GeoPoint(p.lat, p.lng); dropoffLabel = p.name; _dropCtl.text = p.name;
       }
       _query.clear(); results = _starter;
       searching = dropoff == null;
@@ -703,16 +723,16 @@ class _BookingPageState extends State<BookingPage> {
     if (trip != null) return;
     final f = searching ? editing : _Field.dropoff;
     setState(() {
-      if (f == _Field.pickup) { pickup = p; pickupLabel = 'Pinned pickup'; editing = _Field.dropoff; }
-      else { dropoff = p; dropoffLabel = 'Pinned drop-off'; }
+      if (f == _Field.pickup) { pickup = p; pickupLabel = 'Pinned pickup'; _pickupCtl.text = pickupLabel; editing = _Field.dropoff; }
+      else { dropoff = p; dropoffLabel = 'Pinned drop-off'; _dropCtl.text = dropoffLabel; }
       searching = dropoff == null;
     });
     _refreshQuotes();
     final n = await PlaceSearch.nameFor(p.lat, p.lng);
     if (n == null || !mounted) return;
     setState(() {
-      if (f == _Field.pickup && pickup == p) pickupLabel = n;
-      if (f == _Field.dropoff && dropoff == p) dropoffLabel = n;
+      if (f == _Field.pickup && pickup == p) { pickupLabel = n; _pickupCtl.text = n; }
+      if (f == _Field.dropoff && dropoff == p) { dropoffLabel = n; _dropCtl.text = n; }
     });
   }
 
@@ -999,21 +1019,10 @@ class _BookingPageState extends State<BookingPage> {
         Text(widget.special ? 'Oriwa Special — where to?' : kind == 'delivery' ? 'Send a parcel' : 'Pickup & drop-off',
             textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w800)),
         const SizedBox(height: 10),
-        _field('Pick up', editing == _Field.pickup, pickupLabel, () => setState(() { editing = _Field.pickup; _query.clear(); })),
+        _typed(_Field.pickup, 'Pick up', _pickupCtl, _pickupFocus, 'Current location or type a place'),
         const SizedBox(height: 8),
-        _field(kind == 'delivery' ? 'Deliver to' : 'Where to', editing == _Field.dropoff,
-            dropoffLabel.isEmpty ? null : dropoffLabel, () => setState(() { editing = _Field.dropoff; _query.clear(); })),
-        const SizedBox(height: 10),
-        TextField(
-          controller: _query, onChanged: _onQuery,
-          decoration: InputDecoration(
-            hintText: editing == _Field.pickup ? 'Search pickup location' : 'Type or select location',
-            prefixIcon: const Icon(Icons.search), isDense: true,
-            suffixIcon: _query.text.isEmpty ? null : IconButton(icon: const Icon(Icons.backspace_outlined, color: kAccent),
-                onPressed: () { _query.clear(); setState(() => results = _starter); }),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-          ),
-        ),
+        _typed(_Field.dropoff, kind == 'delivery' ? 'Deliver to' : 'Where to', _dropCtl, _dropFocus,
+            'Type a place, e.g. Kizinda, KIU, Bushenyi'),
         Row(children: [
           TextButton.icon(onPressed: () async {
             await _locate();
@@ -1038,23 +1047,29 @@ class _BookingPageState extends State<BookingPage> {
             textAlign: TextAlign.right, style: TextStyle(fontSize: 10, color: Colors.black38))),
       ]);
 
-  Widget _field(String label, bool active, String? value, VoidCallback onTap) => InkWell(
-        onTap: onTap, borderRadius: BorderRadius.circular(12),
-        child: Container(
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(12),
-              color: active ? Colors.white : _soft,
-              border: Border.all(color: active ? kAccent : _line, width: active ? 2 : 1)),
-          child: IntrinsicHeight(child: Row(children: [
-            Container(width: 92, padding: const EdgeInsets.all(12),
-                child: Text(label, style: TextStyle(fontWeight: FontWeight.w800, color: active ? kAccent : kBrand))),
-            const VerticalDivider(width: 1),
-            Expanded(child: Padding(padding: const EdgeInsets.all(12), child: Text(
-                value ?? (active ? 'Type or select location' : 'Select location'), maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: value == null ? Colors.black45 : Colors.black87)))),
-            const Padding(padding: EdgeInsets.only(right: 10), child: Icon(Icons.edit_outlined, size: 18, color: kBrand)),
-          ])),
+  /// Pickup / Where-to: type straight into the box; suggestions appear below.
+  Widget _typed(_Field f, String label, TextEditingController c, FocusNode focus, String hint) {
+    final active = editing == f;
+    return Container(
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(12),
+          color: active ? Colors.white : _soft,
+          border: Border.all(color: active ? kAccent : _line, width: active ? 2 : 1)),
+      child: Row(children: [
+        Container(width: 88, padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Text(label, style: TextStyle(fontWeight: FontWeight.w800, color: active ? kAccent : kBrand))),
+        Container(width: 1, height: 44, color: _line),
+        Expanded(child: TextField(
+          controller: c, focusNode: focus, onChanged: _onQuery, textInputAction: TextInputAction.search,
+          decoration: InputDecoration(hintText: hint, border: InputBorder.none, isDense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14)),
+        )),
+        if (c.text.isNotEmpty) IconButton(
+          icon: const Icon(Icons.backspace_outlined, color: kAccent, size: 20), tooltip: 'Clear',
+          onPressed: () { c.clear(); focus.requestFocus(); setState(() => results = _starter); },
         ),
-      );
+      ]),
+    );
+  }
 
   // Estimated cost list + payment + order
   Widget _options() {

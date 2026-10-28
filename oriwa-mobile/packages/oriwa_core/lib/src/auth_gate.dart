@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'branding.dart';
@@ -52,7 +53,39 @@ class _SignIn extends StatefulWidget {
 class _SignInState extends State<_SignIn> {
   final _email = TextEditingController();
   final _password = TextEditingController();
-  bool _creating = false, _busy = false, _agreed = false;
+  bool _creating = false, _busy = false, _agreed = false, _remember = true, _show = false;
+  static const _vault = FlutterSecureStorage(aOptions: AndroidOptions(encryptedSharedPreferences: true));
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSaved();
+  }
+
+  /// "Remember me": email and password are kept in the phone's encrypted storage.
+  Future<void> _loadSaved() async {
+    try {
+      final e = await _vault.read(key: 'oriwa_email');
+      final p = await _vault.read(key: 'oriwa_password');
+      if (!mounted) return;
+      setState(() {
+        if (e != null) _email.text = e;
+        if (p != null) _password.text = p;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _saveOrForget(String email, String password) async {
+    try {
+      if (_remember) {
+        await _vault.write(key: 'oriwa_email', value: email);
+        await _vault.write(key: 'oriwa_password', value: password);
+      } else {
+        await _vault.delete(key: 'oriwa_email');
+        await _vault.delete(key: 'oriwa_password');
+      }
+    } catch (_) {}
+  }
   String? _message;
 
   Future<void> _submit() async {
@@ -74,8 +107,10 @@ class _SignInState extends State<_SignIn> {
         if (res.session == null && mounted) {
           setState(() { _creating = false; _message = 'Account created. Confirm the link we emailed you, then sign in.'; });
         }
+        if (res.session != null) await _saveOrForget(email, password);
       } else {
         await auth.signInWithPassword(email: email, password: password);
+        await _saveOrForget(email, password);
       }
     } on AuthException catch (e) {
       if (mounted) setState(() => _message = e.message);
@@ -131,9 +166,17 @@ class _SignInState extends State<_SignIn> {
                           autofillHints: const [AutofillHints.email],
                           decoration: const InputDecoration(labelText: 'Email', border: OutlineInputBorder())),
                       const SizedBox(height: 10),
-                      TextField(controller: _password, obscureText: true,
-                          decoration: const InputDecoration(labelText: 'Password', border: OutlineInputBorder()),
+                      TextField(controller: _password, obscureText: !_show,
+                          decoration: InputDecoration(labelText: 'Password', border: const OutlineInputBorder(),
+                              suffixIcon: IconButton(icon: Icon(_show ? Icons.visibility_off : Icons.visibility),
+                                  onPressed: () => setState(() => _show = !_show))),
                           onSubmitted: (_) => _submit()),
+                      CheckboxListTile(
+                        value: _remember, dense: true, contentPadding: EdgeInsets.zero, activeColor: kBrand,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        title: const Text('Remember my email and password'),
+                        onChanged: (v) => setState(() => _remember = v ?? true),
+                      ),
                       if (_creating) Padding(
                         padding: const EdgeInsets.only(top: 8),
                         child: Row(children: [

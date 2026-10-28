@@ -29,7 +29,15 @@ end $$;
 create function t.upload_all_docs() returns void language plpgsql as $$
 declare cid uuid := (select id from public.captains where user_id = auth.uid()); d text;
 begin
-  foreach d in array array['driving_licence','national_id','vehicle_outside','vehicle_inside'] loop
+  foreach d in array array['driving_licence','national_id','vehicle_outside','vehicle_inside','profile_photo'] loop
+    insert into storage.objects (bucket_id, name, owner) values ('captain-docs', cid || '/' || d || '.jpg', auth.uid());
+    perform public.captain_add_document(d, cid || '/' || d || '.jpg');
+  end loop;
+end $$;
+create function t.upload_docs(docs text[]) returns void language plpgsql as $$
+declare cid uuid := (select id from public.captains where user_id = auth.uid()); d text;
+begin
+  foreach d in array docs loop
     insert into storage.objects (bucket_id, name, owner) values ('captain-docs', cid || '/' || d || '.jpg', auth.uid());
     perform public.captain_add_document(d, cid || '/' || d || '.jpg');
   end loop;
@@ -49,6 +57,8 @@ insert into auth.users (id, email) values
   (:'R1','amooti@test'), (:'R2','kakuru@test'), (:'R3','atwiine@test'), (:'R4','komuhangi@test'),
   (:'CN','tumusiime@test'), (:'CB','joel@test'), (:'CF','faith@test'), (:'AD','host@test');
 insert into public.admins (user_id) values (:'AD');      -- the documented manual step
+-- The first sections test the original rules: no online minimum, UGX 5,000 for cash trips.
+update public.settings set min_online_boda = 0, min_online_car = 0, cash_min_boda = 5000, cash_min_car = 5000;
 
 \echo '--- registration'
 select test_login(:'R1'); set role authenticated; select public.register_rider('Amooti', '0770000001'); reset role;
@@ -95,7 +105,7 @@ select t.expect_error(format('select public.captain_add_document(''national_id''
 select t.expect_error(format('select public.captain_add_document(''selfie'', %L)', :'cb_id' || '/x.jpg'),
   'unknown document type', 'only the four KYC document types are accepted');
 select t.upload_all_docs();
-select t.ok((select count(*) from storage.objects where bucket_id = 'captain-docs') = 4, 'a captain sees only their own photos');
+select t.ok((select count(*) from storage.objects where bucket_id = 'captain-docs') = 5, 'a captain sees only their own photos');
 reset role;
 select test_login(:'CN'); set role authenticated;
 select public.captain_safety_check(true, true, true);
@@ -104,7 +114,7 @@ select t.expect_error('select public.captain_set_status(''online'', -0.5446, 30.
 select t.upload_all_docs();
 reset role;
 select test_login(:'CF'); set role authenticated; select t.upload_all_docs(); reset role;
-select t.ok((select count(*) from public.captain_documents where captain_id = :'cn_id') = 4, 'all four documents recorded');
+select t.ok((select count(*) from public.captain_documents where captain_id = :'cn_id') = 5, 'all documents recorded (incl. profile photo)');
 
 select test_login(:'R1'); set role authenticated;
 select t.ok((select count(*) from storage.objects where bucket_id = 'captain-docs') = 0, 'riders cannot see captain documents');
@@ -112,7 +122,7 @@ select t.ok((select count(*) from public.captain_documents) = 0, 'riders cannot 
 reset role;
 
 select test_login(:'AD'); set role authenticated;
-select t.ok((select count(*) from storage.objects where bucket_id = 'captain-docs') = 12, 'Host sees every captain''s photos for review');
+select t.ok((select count(*) from storage.objects where bucket_id = 'captain-docs') = 15, 'Host sees every captain''s photos for review');
 select public.admin_set_kyc(:'cn_id', 'approved');
 select public.admin_set_kyc(:'cb_id', 'approved');
 select public.admin_set_kyc(:'cf_id', 'approved');
@@ -360,8 +370,8 @@ select t.ok((select payment_status from public.trips where id = :'t2') = 'paid',
 select test_login(:'AD'); set role authenticated;
 select t.ok(jsonb_array_length(public.admin_snapshot() -> 'captains') = 3, 'Host snapshot lists the fleet');
 select t.ok((select count(*) from jsonb_object_keys(
-  (select c -> 'documents' from jsonb_array_elements(public.admin_snapshot() -> 'captains') c where c ->> 'id' = :'cn_id'))) = 4,
-  'Host snapshot carries each captain''s four documents');
+  (select c -> 'documents' from jsonb_array_elements(public.admin_snapshot() -> 'captains') c where c ->> 'id' = :'cn_id'))) = 5,
+  'Host snapshot carries each captain''s documents');
 select t.ok((public.admin_snapshot() -> 'stats' ->> 'completed_today')::int = 3, 'Host snapshot counts today''s completed trips');
 reset role;
 select test_login(:'R1'); set role authenticated;
@@ -637,4 +647,82 @@ select t.ok((select offer_captain_id = :'cf_id' and vehicle_class = 'small_truck
 select test_login(:'CF'); set role authenticated; select public.accept_trip(:'v7'); reset role;
 select t.ok((select status from public.trips where id = :'v7') = 'accepted', 'special order accepted');
 
+
+\echo '--- v4: boda riders vs car drivers, floats and automatic online'
+select test_login(:'AD'); set role authenticated; select public.admin_set_floats(1000, 5000, 1000, 5000); reset role;
+\set CD '00000000-0000-0000-0000-000000000024'
+\set CE '00000000-0000-0000-0000-000000000025'
+insert into auth.users (id, email) values (:'CD', 'mugisha@test'), (:'CE', 'okello@test');
+select test_login(:'CD'); set role authenticated;
+select public.register_captain('Mugisha Ronald','0780000004','boda','ufz 100a','ish-200','CM900004','A','Ishaka Stage',
+  '[{"name":"Mum","phone":"0700000010"},{"name":"Dad","phone":"0700000011"}]');
+select t.upload_docs(array['profile_photo','driving_licence','national_id']);
+reset role;
+select test_login(:'CE'); set role authenticated;
+select public.register_captain('Okello James','0780000005','car','uba 555c','drv-01','CM900005','B','Bushenyi Park',
+  '[{"name":"Wife","phone":"0700000012"},{"name":"Brother","phone":"0700000013"}]');
+select t.upload_docs(array['profile_photo','driving_licence','national_id']);
+reset role;
+select id as cd_id from public.captains where user_id = :'CD' \gset
+select id as ce_id from public.captains where user_id = :'CE' \gset
+select test_login(:'AD'); set role authenticated;
+select public.admin_set_kyc(:'cd_id', 'approved');
+select t.expect_error(format('select public.admin_set_kyc(%L, ''approved'')', :'ce_id'), 'vehicle_inside',
+  'car drivers still need vehicle photos (outside and inside)');
+reset role;
+select t.ok((select kyc from public.captains where id = :'cd_id') = 'approved',
+  'boda riders are approved with profile photo, licence and National ID only — no bike photos');
+select test_login(:'R1'); set role authenticated;
+select t.ok((select count(*) from storage.objects where name like '%profile_photo%') = 0, 'riders never see captain profile photos');
+reset role;
+select test_login(:'CD'); set role authenticated;
+select public.captain_safety_check(true, true, true);
+select t.expect_error('select public.captain_set_status(''online'', -0.5446, 30.1380)', 'at least ugx 1,000',
+  'a boda rider needs UGX 1,000 float to go online');
+select public.captain_update_location(-0.5446, 30.1380);
+reset role;
+select test_login(:'AD'); set role authenticated; select public.admin_adjust_wallet(:'cd_id', 1000, 'Float paid at office'); reset role;
+select t.ok((select status from public.captains where id = :'cd_id') = 'online', 'topping up to UGX 1,000 puts the rider online automatically');
+select test_login(:'CE'); set role authenticated;
+select t.upload_docs(array['vehicle_outside','vehicle_inside']);
+select public.captain_safety_check(true, true, true);
+select public.captain_update_location(-0.5385, 30.1850);
+reset role;
+select test_login(:'AD'); set role authenticated;
+select public.admin_set_kyc(:'ce_id', 'approved');
+select public.admin_adjust_wallet(:'ce_id', 3000, 'Part float');
+reset role;
+select t.ok((select status from public.captains where id = :'ce_id') = 'offline', 'a car driver below UGX 5,000 stays offline');
+select test_login(:'AD'); set role authenticated; select public.admin_adjust_wallet(:'ce_id', 2000, 'Rest of float'); reset role;
+select t.ok((select status from public.captains where id = :'ce_id') = 'online', 'reaching UGX 5,000 puts the car driver online');
+
+\echo '--- v4: Host deletes profiles and clears trips into the archive'
+select test_login(:'AD'); set role authenticated;
+select t.expect_error(format('select public.admin_delete_captain(%L)', :'cf_id'), 'on a trip', 'a captain on a trip cannot be deleted');
+reset role;
+select test_login(:'CF'); set role authenticated;
+select public.advance_trip(:'v7', 'arrived'); select public.advance_trip(:'v7', 'in_progress'); select public.advance_trip(:'v7', 'completed');
+reset role;
+select count(*) as finished from public.trips where status in ('completed','cancelled','no_captains') \gset
+select test_login(:'R1'); set role authenticated;
+select t.expect_error('select public.admin_archive_trips()', 'admins only', 'riders cannot clear trips');
+reset role;
+select test_login(:'AD'); set role authenticated;
+select t.ok(jsonb_array_length(public.admin_archive_trips()) = :finished, format('Host clears all %s finished trips into the archive', :finished));
+select t.ok((public.admin_snapshot() ->> 'archive_count')::int = :finished, 'the archive (backup) keeps every cleared trip');
+select t.ok(jsonb_array_length(public.admin_snapshot() -> 'trips') = 0, 'the dashboard trip list is clear');
+reset role;
+select t.ok((select data -> 'messages' from public.trip_archive where trip_id = :'v3') @> '[{"from":"rider"}]',
+  'archived trips keep their chat');
+select t.ok((select count(*) from public.wallet_ledger) > 0, 'wallet history is kept');
+select test_login(:'AD'); set role authenticated;
+select public.admin_delete_rider((select id from public.riders where user_id = :'R2'), 'test');
+select public.admin_delete_captain(:'cb_id', 'test');
+reset role;
+select t.ok((select count(*) from public.riders where user_id = :'R2') = 0, 'Host can delete a rider profile');
+select t.ok((select count(*) from public.captains where id = :'cb_id') = 0, 'Host can delete a captain profile');
+select t.ok((select count(*) from public.deleted_profiles) = 2, 'deleted profiles are kept in the backup log');
+select test_login(:'AD'); set role authenticated;
+select t.ok(jsonb_array_length(public.admin_snapshot() -> 'deleted_profiles') = 2, 'Host sees the deleted-profiles log');
+reset role;
 \echo 'PASS: all Oriwa Supabase database checks'

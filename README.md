@@ -22,7 +22,7 @@ oriwa/
 │   ├── functions/
 │   │   ├── momo-collect/          # start MTN / Airtel payments (top-ups, fares)
 │   │   └── payment-webhook/       # Flutterwave confirmation → wallet / trip paid
-│   ├── tests/                     # local Supabase stand-in + 149-check smoke test
+│   ├── tests/                     # local Supabase stand-in + 167-check smoke test
 │   └── config.toml
 ├── oriwa-mobile/                  # Flutter apps (Android + iOS)
 │   ├── packages/oriwa_core/       # Supabase client, models, sign-in, logo, Help page, GPS

@@ -258,11 +258,12 @@ class AppConfig {
   final List<({String id, String title, String? body})> announcements;
   final List<SavedPlace> places;
   final List<VehicleClass> classes;
-  final int offerSeconds, boardRefreshS;
+  final int offerSeconds, boardRefreshS, minOnlineBoda, minOnlineCar;
 
   const AppConfig({required this.market, required this.deliveriesEnabled, required this.schedulingEnabled,
       required this.deliveryFee, this.supportPhone, required this.services, required this.announcements,
-      this.places = const [], this.classes = const [], this.offerSeconds = 30, this.boardRefreshS = 30});
+      this.places = const [], this.classes = const [], this.offerSeconds = 30, this.boardRefreshS = 30,
+      this.minOnlineBoda = 1000, this.minOnlineCar = 5000});
 
   factory AppConfig.fromJson(Map<String, dynamic> j) => AppConfig(
         market: (j['market'] as String?) ?? 'Bushenyi–Ishaka',
@@ -283,7 +284,12 @@ class AppConfig {
         classes: [for (final c in (j['classes'] as List? ?? const [])) VehicleClass.fromJson(Map<String, dynamic>.from(c as Map))],
         offerSeconds: _i(j['offer_seconds'], 30),
         boardRefreshS: _i(j['board_refresh_s'], 30),
+        minOnlineBoda: _i(j['min_online_boda'], 1000),
+        minOnlineCar: _i(j['min_online_car'], 5000),
       );
+
+  /// Float a captain needs to be online (boda riders 1,000, car drivers 5,000 by default).
+  int minOnline(String product) => product == 'boda' ? minOnlineBoda : minOnlineCar;
 
   bool get specialOn => classes.any((c) => c.enabled);
 
@@ -375,12 +381,14 @@ String formatWhen(DateTime d) {
   return '${days[d.weekday - 1]} ${d.day} ${months[d.month - 1]}, ${two(d.hour)}:${two(d.minute)}';
 }
 
-/// The four KYC photos Oriwa Host needs before approving a captain.
+/// KYC photos Oriwa Host checks. Boda riders need the first three; car and truck
+/// drivers also need vehicle photos.
 enum DocType {
+  profilePhoto('profile_photo', 'Profile photo', 'A clear photo of your face (seen only by you and Oriwa Host)'),
   drivingLicence('driving_licence', 'Driving licence', 'Photo of the front of your driving permit'),
   nationalId('national_id', 'National ID', 'Photo of the front of your National ID'),
   vehicleOutside('vehicle_outside', 'Vehicle — outside', 'Whole vehicle with the number plate visible'),
-  vehicleInside('vehicle_inside', 'Vehicle — inside', 'Seat / cabin, clean and in good condition');
+  vehicleInside('vehicle_inside', 'Vehicle — inside', 'Seats / cabin, clean and in good condition');
 
   const DocType(this.wire, this.label, this.hint);
   final String wire, label, hint;
@@ -391,7 +399,17 @@ enum DocType {
     }
     return null;
   }
+
+  /// What a captain must upload: boda riders skip vehicle photos.
+  static List<DocType> requiredFor(String product, {String? vehicleClass}) =>
+      product == 'boda' && vehicleClass == null
+          ? const [profilePhoto, drivingLicence, nationalId]
+          : DocType.values;
 }
+
+/// "Boda rider" / "Car driver" / "Truck driver".
+String captainRole(String product, [String? vehicleClass]) =>
+    vehicleClass != null && vehicleClass.contains('truck') ? 'Truck driver' : product == 'boda' ? 'Boda rider' : 'Car driver';
 
 /// A waiting request on the open board (no rider name — privacy).
 class OpenTrip {
