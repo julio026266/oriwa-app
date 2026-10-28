@@ -62,7 +62,7 @@ class OriwaApi {
     required double pickupLat, required double pickupLng, required String pickupLabel,
     required double dropoffLat, required double dropoffLng, required String dropoffLabel,
     String kind = 'ride', String? recipientName, String? recipientPhone, String? parcelNote,
-    DateTime? scheduledFor, String? promo,
+    DateTime? scheduledFor, String? promo, String? vehicleClass, String? preferredCaptainId,
   }) async {
     final row = await _rpc('request_trip', {
       'p_product': product,
@@ -75,6 +75,8 @@ class OriwaApi {
       if (parcelNote != null) 'p_parcel_note': parcelNote,
       if (scheduledFor != null) 'p_scheduled_for': scheduledFor.toUtc().toIso8601String(),
       if (promo != null && promo.trim().isNotEmpty) 'p_promo': promo.trim(),
+      if (vehicleClass != null) 'p_vehicle_class': vehicleClass,
+      if (preferredCaptainId != null) 'p_preferred_captain': preferredCaptainId,
     });
     return Trip.fromRow(Map<String, dynamic>.from(row as Map));
   }
@@ -91,6 +93,18 @@ class OriwaApi {
       'p_kind': kind, 'p_scheduled': scheduled,
     });
     return [for (final x in (j as List)) ServiceQuote.fromJson(Map<String, dynamic>.from(x as Map))];
+  }
+
+  /// Special layer: every vehicle class with its price and free captains nearby.
+  Future<List<VehicleClass>> quoteClasses(double pLat, double pLng, double dLat, double dLng) async {
+    final j = await _rpc('quote_classes', {'p_pickup_lat': pLat, 'p_pickup_lng': pLng, 'p_dropoff_lat': dLat, 'p_dropoff_lng': dLng});
+    return [for (final x in (j as List)) VehicleClass.fromJson(Map<String, dynamic>.from(x as Map))];
+  }
+
+  /// Approved captains of a class near the pickup (car details + photo paths).
+  Future<List<ClassCaptain>> classCaptains(String code, double pLat, double pLng) async {
+    final j = await _rpc('class_captains', {'p_class': code, 'p_pickup_lat': pLat, 'p_pickup_lng': pLng});
+    return [for (final x in (j as List)) ClassCaptain.fromJson(Map<String, dynamic>.from(x as Map))];
   }
 
   /// Validates a promo code for this rider; returns (code, discount, description).
@@ -187,11 +201,33 @@ class OriwaApi {
 
   Future<void> claimTrip(String tripId) => _rpc('claim_trip', {'p_trip': tripId});
 
+  /// Apply for a special class (premium car, van, small or big truck), or clear it with [code] null.
+  Future<void> applyClass({String? code, required String make, required String model, String? color, int? year, String? capacity}) =>
+      _rpc('captain_apply_class', {
+        'p_class': code, 'p_make': make, 'p_model': model, 'p_color': color, 'p_year': year, 'p_capacity': capacity,
+      });
+
   Future<String> topUp(int amount, String network, String phone) async =>
       (await _invoke('momo-collect', {'purpose': 'topup', 'amount': amount, 'network': network, 'phone': phone}))['message']
           ?.toString() ?? 'Top-up started';
 
   // ------------------------------------------------------------------ shared
+  /// The other party's name and phone (only while the trip is on).
+  Future<Map<String, dynamic>> tripContact(String tripId) async =>
+      Map<String, dynamic>.from(await _rpc('trip_contact', {'p_trip': tripId}) as Map);
+
+  Stream<List<ChatLine>> watchTripChat(String tripId) => db.from('trip_messages').stream(primaryKey: ['id'])
+      .eq('trip_id', tripId).order('id').map((rows) => rows.map(ChatLine.fromRow).toList());
+
+  Future<void> sendTripMessage(String tripId, String body) =>
+      _rpc('send_trip_message', {'p_trip': tripId, 'p_body': body});
+
+  Stream<List<ChatLine>> watchSupportChat(String ticketId) => db.from('support_messages').stream(primaryKey: ['id'])
+      .eq('ticket_id', ticketId).order('id').map((rows) => rows.map(ChatLine.fromRow).toList());
+
+  Future<void> sendSupportMessage(String ticketId, String body) =>
+      _rpc('send_support_message', {'p_ticket': ticketId, 'p_body': body});
+
   /// "Help" requests to Oriwa Host. [app] is 'rides' or 'captain'.
   Future<void> submitTicket(String app, String subject, String body, {String? tripId}) =>
       _rpc('submit_ticket', {'p_app': app, 'p_subject': subject, 'p_body': body, 'p_trip': tripId});
@@ -271,6 +307,29 @@ class OriwaApi {
       _rpc('admin_reply_ticket', {'p_ticket': id, 'p_reply': reply, 'p_close': close});
   Future<void> adminSetRiderBlocked(String riderId, bool blocked, [String? reason]) =>
       _rpc('admin_set_rider_blocked', {'p_rider': riderId, 'p_blocked': blocked, 'p_reason': reason});
+
+  Future<void> adminSetDispatch({String? mode, int? offerSeconds, int? radiusM, int? bandM}) =>
+      _rpc('admin_set_dispatch', {'p_mode': mode, 'p_offer_seconds': offerSeconds, 'p_radius_m': radiusM, 'p_band_m': bandM});
+  Future<void> adminAssignTrip(String tripId, String captainId) =>
+      _rpc('admin_assign_trip', {'p_trip': tripId, 'p_captain': captainId});
+  Future<void> adminSaveClass({required String code, required String label, String? description, required String product,
+      required int base, required int perKm, required int perMin, required int minFare,
+      bool enabled = true, bool servesStandard = false, int sort = 0}) =>
+      _rpc('admin_save_class', {
+        'p_code': code, 'p_label': label, 'p_description': description, 'p_product': product,
+        'p_base': base, 'p_per_km': perKm, 'p_per_min': perMin, 'p_min_fare': minFare,
+        'p_enabled': enabled, 'p_serves_standard': servesStandard, 'p_sort': sort,
+      });
+  Future<void> adminSetClassStatus(String captainId, String status, {int? grade, String? code}) =>
+      _rpc('admin_set_class_status', {'p_captain': captainId, 'p_status': status, 'p_grade': grade, 'p_class': code});
+  Future<void> adminSavePlace({String? id, required String name, String? area, required double lat, required double lng, bool active = true}) =>
+      _rpc('admin_save_place', {'p_id': id, 'p_name': name, 'p_area': area, 'p_lat': lat, 'p_lng': lng, 'p_active': active});
+  Future<void> adminDeletePlace(String id) => _rpc('admin_delete_place', {'p_id': id});
+  Future<String> adminStartChat(String userId, String app, String subject, String body) async {
+    final row = Map<String, dynamic>.from(await _rpc('admin_start_chat',
+        {'p_user': userId, 'p_app': app, 'p_subject': subject, 'p_body': body}) as Map);
+    return row['id'] as String;
+  }
 
   Future<void> signOut() => db.auth.signOut();
 }

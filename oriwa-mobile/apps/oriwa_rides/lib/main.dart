@@ -1,7 +1,5 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
 import 'package:oriwa_core/oriwa_core.dart';
 
 import 'places.dart';
@@ -62,6 +60,10 @@ class _RiderBootState extends State<RiderBoot> {
 
   Future<void> _register() async {
     if (_name.text.trim().isEmpty) return;
+    if (_phone.text.replaceAll(RegExp(r'[^0-9]'), '').length < 9) {
+      setState(() => error = 'Add your phone number so your captain can call you to confirm pickup.');
+      return;
+    }
     setState(() => loading = true);
     try {
       await api.registerRider(_name.text.trim(), _phone.text.trim().isEmpty ? null : _phone.text.trim());
@@ -139,11 +141,12 @@ class _RiderShellState extends State<RiderShell> {
     }
   }
 
-  Future<void> book({String product = 'boda', String kind = 'ride', bool schedule = false, Trip? resume}) async {
+  Future<void> book({String product = 'boda', String kind = 'ride', bool schedule = false, Trip? resume, bool special = false}) async {
     final c = config;
     if (c == null) return;
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => BookingPage(
       riderName: widget.riderName, config: c, product: product, kind: kind, scheduleFirst: schedule, resume: resume,
+      special: special,
     )));
     _refresh();
   }
@@ -190,7 +193,7 @@ class HomeTab extends StatelessWidget {
   final Trip? live;
   final String? error;
   final Future<void> Function() onRefresh;
-  final Future<void> Function({String product, String kind, bool schedule, Trip? resume}) onBook;
+  final Future<void> Function({String product, String kind, bool schedule, Trip? resume, bool special}) onBook;
   final VoidCallback onHelp;
 
   @override
@@ -224,6 +227,10 @@ class HomeTab extends StatelessWidget {
                   onTap: () => onBook(product: 'boda', kind: 'delivery')),
               _Tile('Scheduled Trips', Icons.event_available, on: c.schedulingEnabled, badge: 'NEW',
                   onTap: () => onBook(product: c.serviceOn('boda') ? 'boda' : 'car', schedule: true)),
+              _Tile('Oriwa Special', Icons.local_taxi, on: c.specialOn, badge: 'NEW',
+                  onTap: () => onBook(product: 'car', special: true)),
+              _Tile('Trucks & Moving', Icons.local_shipping, on: c.classes.any((x) => x.enabled && x.isTruck),
+                  onTap: () => onBook(product: 'car', special: true)),
               _Tile('Help & Support', Icons.support_agent, on: true, onTap: onHelp),
               _Tile('Safety', Icons.health_and_safety, on: true, onTap: () => _safety(context)),
             ],
@@ -574,11 +581,13 @@ class AccountTab extends StatelessWidget {
 
 class BookingPage extends StatefulWidget {
   const BookingPage({super.key, required this.riderName, required this.config, required this.product,
-      this.kind = 'ride', this.scheduleFirst = false, this.resume});
+      this.kind = 'ride', this.scheduleFirst = false, this.resume, this.special = false});
   final String riderName;
   final AppConfig config;
   final String product, kind;
   final bool scheduleFirst;
+  /// Oriwa Special: choose a vehicle class (premium, van, trucks) and, optionally, the captain.
+  final bool special;
   final Trip? resume;
   @override
   State<BookingPage> createState() => _BookingPageState();
@@ -588,18 +597,27 @@ enum _Field { pickup, dropoff }
 
 class _BookingPageState extends State<BookingPage> {
   final api = OriwaApi();
-  final map = MapController();
+  final map = OriwaMapController();
 
   // where
-  LatLng pickup = const LatLng(kIshakaLat, kIshakaLng);
+  GeoPoint pickup = const GeoPoint(kIshakaLat, kIshakaLng);
   String pickupLabel = 'Ishaka Town';
-  LatLng? dropoff;
+  GeoPoint? dropoff;
   String dropoffLabel = '';
   _Field editing = _Field.dropoff;
   bool searching = true;
   final _query = TextEditingController();
-  List<Place> results = kStarterPlaces;
+  late List<Place> results = _starter;
   Timer? _debounce;
+
+  // special layer
+  Map<String, int> classAvailable = {};
+  List<ClassCaptain>? classCaps;
+  String? chosenCaptain;
+
+  /// Host-managed places (Kizinda, KIU, hotels…) first; launch towns if none are set.
+  List<Place> get _starter => widget.config.places.isEmpty ? kStarterPlaces
+      : [for (final p in widget.config.places) Place(p.name, p.area ?? 'Saved place', p.lat, p.lng)];
 
   // options
   late String product = widget.product;
@@ -647,7 +665,7 @@ class _BookingPageState extends State<BookingPage> {
   Future<void> _locate() async {
     final p = await currentLatLng();
     if (p == null || !mounted) return;
-    setState(() { pickup = LatLng(p.lat, p.lng); pickupLabel = 'My location'; });
+    setState(() { pickup = GeoPoint(p.lat, p.lng); pickupLabel = 'My location'; });
     try { map.move(pickup, 15); } catch (_) {}
     final n = await PlaceSearch.nameFor(p.lat, p.lng);
     if (n != null && mounted && pickupLabel == 'My location') setState(() => pickupLabel = n);
@@ -657,20 +675,23 @@ class _BookingPageState extends State<BookingPage> {
   void _onQuery(String q) {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 600), () async {
-      final r = q.trim().length < 3 ? kStarterPlaces : await PlaceSearch.search(q);
-      if (mounted) setState(() => results = r);
+      final term = q.trim().toLowerCase();
+      final local = term.isEmpty ? _starter
+          : _starter.where((p) => p.name.toLowerCase().contains(term) || p.detail.toLowerCase().contains(term)).toList();
+      final remote = term.length < 3 ? const <Place>[] : await PlaceSearch.search(q);
+      if (mounted) setState(() => results = [...local, ...remote.where((r) => !local.any((l) => l.name == r.name))]);
     });
   }
 
   void _choose(Place p) {
     setState(() {
       if (editing == _Field.pickup) {
-        pickup = LatLng(p.lat, p.lng); pickupLabel = p.name;
+        pickup = GeoPoint(p.lat, p.lng); pickupLabel = p.name;
         editing = _Field.dropoff;
       } else {
-        dropoff = LatLng(p.lat, p.lng); dropoffLabel = p.name;
+        dropoff = GeoPoint(p.lat, p.lng); dropoffLabel = p.name;
       }
-      _query.clear(); results = kStarterPlaces;
+      _query.clear(); results = _starter;
       searching = dropoff == null;
     });
     FocusScope.of(context).unfocus();
@@ -678,7 +699,7 @@ class _BookingPageState extends State<BookingPage> {
     _refreshQuotes();
   }
 
-  Future<void> _tapMap(LatLng p) async {
+  Future<void> _tapMap(GeoPoint p) async {
     if (trip != null) return;
     final f = searching ? editing : _Field.dropoff;
     setState(() {
@@ -687,7 +708,7 @@ class _BookingPageState extends State<BookingPage> {
       searching = dropoff == null;
     });
     _refreshQuotes();
-    final n = await PlaceSearch.nameFor(p.latitude, p.longitude);
+    final n = await PlaceSearch.nameFor(p.lat, p.lng);
     if (n == null || !mounted) return;
     setState(() {
       if (f == _Field.pickup && pickup == p) pickupLabel = n;
@@ -699,7 +720,7 @@ class _BookingPageState extends State<BookingPage> {
     final d = dropoff;
     try {
       if (d == null) { map.move(pickup, 15); return; }
-      map.fitCamera(CameraFit.bounds(bounds: LatLngBounds(pickup, d), padding: const EdgeInsets.fromLTRB(60, 80, 60, 380)));
+      map.fit([pickup, d]);
     } catch (_) {}
   }
 
@@ -708,8 +729,15 @@ class _BookingPageState extends State<BookingPage> {
     final d = dropoff;
     if (d == null) return;
     try {
-      final q = await api.quoteAll(pickup.latitude, pickup.longitude, d.latitude, d.longitude,
-          kind: kind, scheduled: scheduledFor != null);
+      final List<ServiceQuote> q;
+      if (widget.special) {
+        final cls = await api.quoteClasses(pickup.lat, pickup.lng, d.lat, d.lng);
+        classAvailable = {for (final c in cls) c.code: c.available};
+        q = [for (final c in cls) ServiceQuote(product: c.code, label: c.label, tagline: c.description,
+            enabled: c.enabled, fare: c.fare, distanceM: c.distanceM, durationS: c.durationS, surge: 1)];
+      } else {
+        q = await api.quoteAll(pickup.lat, pickup.lng, d.lat, d.lng, kind: kind, scheduled: scheduledFor != null);
+      }
       if (!mounted) return;
       setState(() {
         quotes = q;
@@ -720,6 +748,7 @@ class _BookingPageState extends State<BookingPage> {
         }
       });
       _recheckPromo();
+      if (widget.special) _loadClassCaptains();
     } on OriwaException catch (e) {
       _snack(e.message);
     } catch (_) {}
@@ -732,11 +761,26 @@ class _BookingPageState extends State<BookingPage> {
     return null;
   }
 
+  /// Promo codes are checked against the base service (special classes run as car trips).
+  String _promoProduct(ServiceQuote s) => widget.special ? 'car' : s.product;
+
+  Future<void> _loadClassCaptains() async {
+    final code = _selected?.product;
+    if (code == null) return;
+    setState(() { classCaps = null; chosenCaptain = null; });
+    try {
+      final list = await api.classCaptains(code, pickup.lat, pickup.lng);
+      if (mounted && _selected?.product == code) setState(() => classCaps = list);
+    } catch (_) {
+      if (mounted) setState(() => classCaps = const []);
+    }
+  }
+
   Future<void> _recheckPromo() async {
     final p = promo, s = _selected;
     if (p == null || s == null) return;
     try {
-      final r = await api.checkPromo(p.code, s.product, s.fare);
+      final r = await api.checkPromo(p.code, _promoProduct(s), s.fare);
       if (mounted) setState(() => promo = r);
     } on OriwaException catch (e) {
       if (mounted) setState(() => promo = null);
@@ -794,7 +838,7 @@ class _BookingPageState extends State<BookingPage> {
                   final s = _selected;
                   if (s == null || code.text.trim().isEmpty) return;
                   try {
-                    final r = await api.checkPromo(code.text.trim(), s.product, s.fare);
+                    final r = await api.checkPromo(code.text.trim(), _promoProduct(s), s.fare);
                     setState(() => promo = r);
                     set(() {});
                   } on OriwaException catch (e) {
@@ -827,13 +871,15 @@ class _BookingPageState extends State<BookingPage> {
     setState(() => busy = true);
     try {
       final t = await api.requestTrip(
-        product: product, payment: payment, kind: kind,
-        pickupLat: pickup.latitude, pickupLng: pickup.longitude, pickupLabel: pickupLabel,
-        dropoffLat: d.latitude, dropoffLng: d.longitude, dropoffLabel: dropoffLabel.isEmpty ? 'Drop-off' : dropoffLabel,
+        product: widget.special ? 'car' : product, payment: payment, kind: kind,
+        pickupLat: pickup.lat, pickupLng: pickup.lng, pickupLabel: pickupLabel,
+        dropoffLat: d.lat, dropoffLng: d.lng, dropoffLabel: dropoffLabel.isEmpty ? 'Drop-off' : dropoffLabel,
         recipientName: kind == 'delivery' ? _recName.text.trim() : null,
         recipientPhone: kind == 'delivery' ? _recPhone.text.trim() : null,
-        parcelNote: kind == 'delivery' && _parcel.text.trim().isNotEmpty ? _parcel.text.trim() : null,
+        parcelNote: (kind == 'delivery' || widget.special) && _parcel.text.trim().isNotEmpty ? _parcel.text.trim() : null,
         scheduledFor: scheduledFor, promo: promo?.code,
+        vehicleClass: widget.special ? product : null,
+        preferredCaptainId: widget.special ? chosenCaptain : null,
       );
       if (t.isUpcoming) {
         if (!mounted) return;
@@ -891,16 +937,11 @@ class _BookingPageState extends State<BookingPage> {
     final t = trip;
     return Scaffold(
       body: Stack(children: [
-        FlutterMap(
-          mapController: map,
-          options: MapOptions(initialCenter: pickup, initialZoom: 14, onTap: (_, p) => _tapMap(p)),
-          children: [
-            TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'app.oriwa.oriwa_rides'),
-            if (_pick() != null && _drop() != null) PolylineLayer(polylines: [
-              Polyline(points: [_pick()!, _drop()!], strokeWidth: 4, color: kAccent),
-            ]),
-            MarkerLayer(markers: _markers()),
-          ],
+        OriwaMap(
+          center: pickup, zoom: 14, controller: map, onTap: (p) => _tapMap(p),
+          padding: EdgeInsets.only(bottom: MediaQuery.of(context).size.height * .35),
+          pins: _pins(),
+          route: [if (_pick() != null && _drop() != null) ...[_pick()!, _drop()!]],
         ),
         SafeArea(child: Padding(
           padding: const EdgeInsets.all(12),
@@ -918,20 +959,19 @@ class _BookingPageState extends State<BookingPage> {
     );
   }
 
-  LatLng? _pick() => trip == null ? pickup : LatLng(trip!.pickupLat, trip!.pickupLng);
-  LatLng? _drop() => trip == null ? dropoff : LatLng(trip!.dropoffLat, trip!.dropoffLng);
+  GeoPoint? _pick() => trip == null ? pickup : GeoPoint(trip!.pickupLat, trip!.pickupLng);
+  GeoPoint? _drop() => trip == null ? dropoff : GeoPoint(trip!.dropoffLat, trip!.dropoffLng);
 
-  List<Marker> _markers() => [
-        Marker(point: _pick()!, width: 26, height: 26, child: Container(decoration: BoxDecoration(
-            color: kBrand, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 4),
-            boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 6)]))),
-        if (_drop() != null) Marker(point: _drop()!, width: 40, height: 40, alignment: Alignment.topCenter,
-            child: const Icon(Icons.location_on, color: kAccent, size: 40)),
+  List<MapPin> _pins() => [
+        MapPin('pickup', _pick()!, PinKind.pickup, label: trip?.pickupLabel ?? pickupLabel),
+        if (_drop() != null) MapPin('dropoff', _drop()!, PinKind.dropoff,
+            label: trip?.dropoffLabel ?? (dropoffLabel.isEmpty ? 'Drop-off' : dropoffLabel)),
         if (captain?.lat != null)
-          Marker(point: LatLng(captain!.lat!, captain!.lng!), width: 38, height: 38, child: Container(
-            decoration: BoxDecoration(color: kBrand, shape: BoxShape.circle, border: Border.all(color: kAccent, width: 2)),
-            child: Icon(captain!.product == 'car' ? Icons.directions_car : Icons.two_wheeler, color: Colors.white, size: 20),
-          )),
+          MapPin('captain', GeoPoint(captain!.lat!, captain!.lng!), PinKind.captain, label: captain!.name.split(' ').first),
+        if (trip == null && searching)
+          for (final p in widget.config.places)
+            MapPin('place-${p.id}', GeoPoint(p.lat, p.lng), PinKind.place, label: p.name,
+                onTap: () => _choose(Place(p.name, p.area ?? 'Saved place', p.lat, p.lng))),
       ];
 
   Widget _chip(String text) => Container(
@@ -956,7 +996,7 @@ class _BookingPageState extends State<BookingPage> {
 
   // Pickup / Where to + suggestions
   Widget _where() => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(kind == 'delivery' ? 'Send a parcel' : 'Pickup & drop-off',
+        Text(widget.special ? 'Oriwa Special — where to?' : kind == 'delivery' ? 'Send a parcel' : 'Pickup & drop-off',
             textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w800)),
         const SizedBox(height: 10),
         _field('Pick up', editing == _Field.pickup, pickupLabel, () => setState(() { editing = _Field.pickup; _query.clear(); })),
@@ -970,7 +1010,7 @@ class _BookingPageState extends State<BookingPage> {
             hintText: editing == _Field.pickup ? 'Search pickup location' : 'Type or select location',
             prefixIcon: const Icon(Icons.search), isDense: true,
             suffixIcon: _query.text.isEmpty ? null : IconButton(icon: const Icon(Icons.backspace_outlined, color: kAccent),
-                onPressed: () { _query.clear(); setState(() => results = kStarterPlaces); }),
+                onPressed: () { _query.clear(); setState(() => results = _starter); }),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
           ),
         ),
@@ -1030,7 +1070,7 @@ class _BookingPageState extends State<BookingPage> {
       ])),
       const SizedBox(height: 10),
       Row(children: [
-        const Expanded(child: Text('ESTIMATED COST', style: TextStyle(fontSize: 12, letterSpacing: .8, color: Colors.black54, fontWeight: FontWeight.w700))),
+        Expanded(child: Text(widget.special ? 'CHOOSE YOUR VEHICLE' : 'ESTIMATED COST', style: const TextStyle(fontSize: 12, letterSpacing: .8, color: Colors.black54, fontWeight: FontWeight.w700))),
         if (widget.config.schedulingEnabled) ActionChip(
           avatar: const Icon(Icons.schedule, size: 18, color: kBrand),
           label: Text(scheduledFor == null ? 'Now' : formatWhen(scheduledFor!)),
@@ -1043,6 +1083,7 @@ class _BookingPageState extends State<BookingPage> {
       const SizedBox(height: 6),
       if (q == null) const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator())),
       if (q != null) for (final x in q) _optionRow(x),
+      if (widget.special && s != null) ..._captainChooser(s),
       if (kind == 'delivery') ...[
         const SizedBox(height: 10),
         const Text('RECIPIENT', style: TextStyle(fontSize: 12, letterSpacing: .8, color: Colors.black54, fontWeight: FontWeight.w700)),
@@ -1085,7 +1126,7 @@ class _BookingPageState extends State<BookingPage> {
     final sel = x.product == product && x.enabled;
     final discount = sel && promo != null ? promo!.discount : 0;
     return InkWell(
-      onTap: x.enabled ? () { setState(() => product = x.product); _recheckPromo(); } : null,
+      onTap: x.enabled ? () { setState(() => product = x.product); _recheckPromo(); if (widget.special) _loadClassCaptains(); } : null,
       child: Container(
         margin: const EdgeInsets.only(bottom: 6),
         decoration: BoxDecoration(
@@ -1105,16 +1146,117 @@ class _BookingPageState extends State<BookingPage> {
                 if (x.surge > 1) Padding(padding: const EdgeInsets.only(left: 8), child: Text('${x.surge}× busy',
                     style: const TextStyle(color: kWarn, fontWeight: FontWeight.w700, fontSize: 12))),
               ]),
-              Text('${x.tagline ?? ''}${x.tagline != null ? ' · ' : ''}${(x.distanceM / 1000).toStringAsFixed(1)} km · ~${x.minutes} min',
+              Text('${x.tagline ?? ''}${x.tagline != null ? ' · ' : ''}${(x.distanceM / 1000).toStringAsFixed(1)} km · ~${x.minutes} min'
+                  '${widget.special ? ' · ${classAvailable[x.product] ?? 0} free nearby' : ''}',
                   style: const TextStyle(color: Colors.black54, fontSize: 12.5)),
             ],
           ])),
-          Icon(x.product == 'car' ? Icons.directions_car_filled : kind == 'delivery' ? Icons.inventory_2 : Icons.two_wheeler,
+          Icon(widget.special ? _classIcon(x.product)
+              : x.product == 'car' ? Icons.directions_car_filled : kind == 'delivery' ? Icons.inventory_2 : Icons.two_wheeler,
               color: x.enabled ? kAccent : Colors.black26, size: 30),
         ]),
       ),
     );
   }
+
+  IconData _classIcon(String code) => code.contains('big_truck') ? Icons.local_shipping
+      : code.contains('truck') ? Icons.fire_truck : code.contains('van') ? Icons.airport_shuttle : Icons.local_taxi;
+
+  /// Special layer: see each approved captain's car (outside + inside) and pick one, or take any.
+  List<Widget> _captainChooser(ServiceQuote s) {
+    final caps = classCaps;
+    final truck = s.product.contains('truck');
+    return [
+      const SizedBox(height: 8),
+      Text(truck ? 'CHOOSE A TRUCK (OPTIONAL)' : 'CHOOSE YOUR CAPTAIN (OPTIONAL)',
+          style: const TextStyle(fontSize: 12, letterSpacing: .8, color: Colors.black54, fontWeight: FontWeight.w700)),
+      const SizedBox(height: 6),
+      if (caps == null) const Padding(padding: EdgeInsets.all(12), child: Center(child: CircularProgressIndicator()))
+      else SizedBox(height: 228, child: ListView(scrollDirection: Axis.horizontal, children: [
+        _capCard(null, selected: chosenCaptain == null),
+        for (final c in caps) _capCard(c, selected: chosenCaptain == c.id),
+      ])),
+      if (truck) Padding(padding: const EdgeInsets.only(top: 8), child: TextField(controller: _parcel,
+          decoration: const InputDecoration(labelText: 'What are you moving? (e.g. sofa, 20 bags of cement)',
+              isDense: true, border: OutlineInputBorder()))),
+    ];
+  }
+
+  Widget _capCard(ClassCaptain? c, {required bool selected}) => GestureDetector(
+        onTap: () => setState(() => chosenCaptain = c?.id),
+        child: Container(
+          width: 170, margin: const EdgeInsets.only(right: 10),
+          decoration: BoxDecoration(color: selected ? const Color(0xFFEFF3EF) : Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: selected ? kBrand : _line, width: selected ? 2 : 1)),
+          child: c == null
+              ? const Padding(padding: EdgeInsets.all(12), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Icon(Icons.flash_on, color: kAccent, size: 40),
+                  SizedBox(height: 8),
+                  Text('Any available', style: TextStyle(fontWeight: FontWeight.w800, color: kBrand)),
+                  Text('Fastest pickup', style: TextStyle(color: Colors.black54, fontSize: 12)),
+                ]))
+              : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  ClipRRect(
+                    borderRadius: const BorderRadius.vertical(top: Radius.circular(13)),
+                    child: SizedBox(height: 104, width: double.infinity, child: GestureDetector(
+                      onTap: () => _showCar(c),
+                      child: _photo(c.photos['vehicle_outside']),
+                    )),
+                  ),
+                  Padding(padding: const EdgeInsets.fromLTRB(10, 6, 10, 0), child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(c.car.isEmpty ? 'Vehicle' : c.car, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w800, color: kBrand)),
+                      Text('${c.name} · ${c.plate ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12)),
+                      Text('★ ${c.rating.toStringAsFixed(1)}${c.grade != null ? ' · Oriwa grade ${c.grade}/5' : ''}',
+                          style: const TextStyle(fontSize: 11.5, color: kWarn, fontWeight: FontWeight.w700)),
+                      Text(_capMeta(c), maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 11.5, color: Colors.black54)),
+                    ])),
+                ]),
+        ),
+      );
+
+  String _capMeta(ClassCaptain c) {
+    final away = c.awayM == null ? '' : c.awayM! < 1000 ? '${c.awayM} m away' : '${(c.awayM! / 1000).toStringAsFixed(1)} km away';
+    return [if (c.capacity != null) c.capacity!, if (away.isNotEmpty) away].join(' · ');
+  }
+
+  Widget _photo(String? path) => path == null
+      ? Container(color: _soft, child: const Icon(Icons.directions_car, color: Colors.black26, size: 40))
+      : FutureBuilder<String>(
+          future: api.documentUrl(path),
+          builder: (_, snap) => snap.hasData
+              ? Image.network(snap.data!, fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => Container(color: _soft, child: const Icon(Icons.broken_image, color: Colors.black26)))
+              : Container(color: _soft),
+        );
+
+  void _showCar(ClassCaptain c) => showDialog<void>(context: context, builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.all(14),
+        child: SingleChildScrollView(child: Padding(padding: const EdgeInsets.all(14), child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text(c.car, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            Text('${c.name} · ${c.plate ?? ''}${c.capacity != null ? ' · ${c.capacity}' : ''}'),
+            const SizedBox(height: 10),
+            const Text('Outside', style: TextStyle(fontWeight: FontWeight.w700)),
+            ClipRRect(borderRadius: BorderRadius.circular(10), child: SizedBox(height: 200, width: double.infinity,
+                child: _photo(c.photos['vehicle_outside']))),
+            const SizedBox(height: 10),
+            const Text('Inside', style: TextStyle(fontWeight: FontWeight.w700)),
+            ClipRRect(borderRadius: BorderRadius.circular(10), child: SizedBox(height: 200, width: double.infinity,
+                child: _photo(c.photos['vehicle_inside']))),
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))),
+              const SizedBox(width: 8),
+              Expanded(child: FilledButton(style: FilledButton.styleFrom(backgroundColor: kBrand),
+                  onPressed: () { setState(() => chosenCaptain = c.id); Navigator.pop(ctx); }, child: const Text('Choose'))),
+            ]),
+          ]))),
+      ));
 
   Widget _tripView(Trip t) {
     final c = captain;
@@ -1147,11 +1289,14 @@ class _BookingPageState extends State<BookingPage> {
           const SizedBox(width: 10),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(c.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-            Text('${c.plate ?? ''}${c.helmet != null ? ' · helmet ${c.helmet}' : ''} · ★ ${c.rating.toStringAsFixed(1)}',
+            Text('${c.vehicleLabel.isNotEmpty ? '${c.vehicleLabel} · ' : ''}${c.plate ?? ''}'
+                '${c.helmet != null && c.product == 'boda' ? ' · helmet ${c.helmet}' : ''} · ★ ${c.rating.toStringAsFixed(1)}',
                 style: TextStyle(color: Colors.grey[700], fontSize: 12.5)),
+            if (t.assignedByHost) const Text('Allocated by Oriwa Host', style: TextStyle(color: kBrand2, fontSize: 12, fontWeight: FontWeight.w700)),
           ])),
         ]),
       ),
+      TripContactBar(api: api, trip: t, myRole: 'rider'),
       const SizedBox(height: 14),
       if (t.paymentMethod.isMobileMoney && !t.isPaid && t.payable > 0 &&
           (t.status == TripStatus.arrived || t.status == TripStatus.inProgress || t.status == TripStatus.completed))

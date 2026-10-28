@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:oriwa_core/oriwa_core.dart';
 
@@ -111,13 +112,15 @@ class _HostDashboardState extends State<HostDashboard> {
     );
   }
 
-  static const _tabs = ['Trips', 'Captains', 'Riders', 'Services', 'Promos', 'Banners', 'Support', 'Rates'];
+  static const _tabs = ['Live', 'Trips', 'Captains', 'Special', 'Riders', 'Places', 'Services', 'Promos', 'Banners', 'Support', 'Rates'];
 
   String _tabLabel(int i, Map<String, dynamic> st) {
     final n = switch (i) {
-      0 => (st['scheduled'] as num?) ?? 0,
-      1 => (st['pending_kyc'] as num?) ?? 0,
-      6 => (st['open_tickets'] as num?) ?? 0,
+      0 => (st['live_trips'] as num?) ?? 0,
+      1 => (st['scheduled'] as num?) ?? 0,
+      2 => (st['pending_kyc'] as num?) ?? 0,
+      3 => (st['pending_class'] as num?) ?? 0,
+      9 => (st['open_tickets'] as num?) ?? 0,
       _ => 0,
     };
     return n > 0 ? '${_tabs[i]} ($n)' : _tabs[i];
@@ -127,13 +130,17 @@ class _HostDashboardState extends State<HostDashboard> {
       [for (final e in (v as List?) ?? const []) Map<String, dynamic>.from(e as Map)];
 
   List<Widget> _tab(Map<String, dynamic> s) => switch (tab) {
-        0 => [..._scheduled(_rows(s['scheduled'])), ..._trips(_rows(s['trips']))],
-        1 => _captains(_rows(s['captains'])),
-        2 => _riders(_rows(s['riders'])),
-        3 => _services(_rows(s['rates']), Map<String, dynamic>.from((s['options'] as Map?) ?? const {})),
-        4 => _promos(_rows(s['promos'])),
-        5 => _banners(_rows(s['announcements'])),
-        6 => _tickets(_rows(s['tickets'])),
+        0 => _live(_rows(s['links']), _rows(s['captains'])),
+        1 => [..._scheduled(_rows(s['scheduled'])), ..._trips(_rows(s['trips']))],
+        2 => _captains(_rows(s['captains'])),
+        3 => _special(_rows(s['classes']), _rows(s['captains'])),
+        4 => _riders(_rows(s['riders'])),
+        5 => _places(_rows(s['places'])),
+        6 => [_dispatchCard(Map<String, dynamic>.from((s['options'] as Map?) ?? const {})),
+              ..._services(_rows(s['rates']), Map<String, dynamic>.from((s['options'] as Map?) ?? const {}))],
+        7 => _promos(_rows(s['promos'])),
+        8 => _banners(_rows(s['announcements'])),
+        9 => _tickets(_rows(s['tickets'])),
         _ => _rates(_rows(s['rates'])),
       };
 
@@ -250,6 +257,11 @@ class _HostDashboardState extends State<HostDashboard> {
             Text('NIN ${c['nin'] ?? '—'} · permit ${c['permit_class'] ?? '—'} · ${c['stage'] ?? '—'} · ${c['phone'] ?? ''}',
                 style: const TextStyle(color: Colors.black54, fontSize: 12)),
             Text('Float ${formatUgx(c['wallet'] as num)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+            if (c['vehicle_make'] != null || c['vehicle_class'] != null) Text(
+                '${[c['vehicle_color'], c['vehicle_make'], c['vehicle_model'], c['vehicle_year']].where((x) => x != null).join(' ')}'
+                '${c['vehicle_class'] != null ? ' · ${c['vehicle_class']} (${c['class_status']})' : ''}'
+                '${c['host_grade'] != null ? ' · grade ${c['host_grade']}/5' : ''}',
+                style: const TextStyle(color: kBrand2, fontWeight: FontWeight.w600, fontSize: 12.5)),
             if ((c['emergency_contacts'] as List?)?.isNotEmpty ?? false) Text(
                 'Emergency: ${[for (final e in (c['emergency_contacts'] as List)) '${e['name']} ${e['phone']}'].join(' · ')}',
                 style: const TextStyle(color: Colors.black54, fontSize: 12)),
@@ -276,6 +288,9 @@ class _HostDashboardState extends State<HostDashboard> {
                 onPressed: () => _do(() => api.adminSetKyc(c['id'] as String, 'rejected'), '${c['name']} rejected'),
                 child: Text(c['kyc'] == 'approved' ? 'Suspend' : 'Reject')),
               OutlinedButton(onPressed: () => _addFloat(c), child: const Text('Add float')),
+              IconButton(tooltip: 'Call', icon: const Icon(Icons.call, color: kBrand), onPressed: () => callNumber(c['phone'] as String?)),
+              IconButton(tooltip: 'Chat', icon: const Icon(Icons.chat_bubble_outline, color: kBrand),
+                  onPressed: () => _chatWith(c['user_id'] as String?, 'captain', c['name'] as String, c['phone'] as String?)),
             ]),
           ])),
         )];
@@ -460,7 +475,11 @@ class _HostDashboardState extends State<HostDashboard> {
               style: TextStyle(fontWeight: FontWeight.w800, color: r['blocked'] == true ? kBad : null)),
           subtitle: Text('${r['phone'] ?? 'no phone'} · ${r['completed']} trips · ${r['cancelled']} cancelled'
               '${r['blocked_reason'] != null ? '\nReason: ${r['blocked_reason']}' : ''}'),
-          trailing: r['blocked'] == true
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            IconButton(tooltip: 'Call', icon: const Icon(Icons.call, color: kBrand), onPressed: () => callNumber(r['phone'] as String?)),
+            IconButton(tooltip: 'Chat', icon: const Icon(Icons.chat_bubble_outline, color: kBrand),
+                onPressed: () => _chatWith(r['user_id'] as String?, 'rides', r['name'] as String, r['phone'] as String?)),
+            r['blocked'] == true
               ? OutlinedButton(onPressed: () => _do(() => api.adminSetRiderBlocked(r['id'] as String, false), '${r['name']} restored'),
                   child: const Text('Restore'))
               : OutlinedButton(
@@ -470,6 +489,7 @@ class _HostDashboardState extends State<HostDashboard> {
                     if (v != null) await _do(() => api.adminSetRiderBlocked(r['id'] as String, true, v['Reason']), '${r['name']} suspended');
                   },
                   child: const Text('Suspend')),
+          ]),
         ))];
 
   // ------------------------------------------------------------ services
@@ -613,13 +633,303 @@ class _HostDashboardState extends State<HostDashboard> {
             Text(k['body'] as String),
             if (k['reply'] != null) Padding(padding: const EdgeInsets.only(top: 6),
                 child: Text('Reply: ${k['reply']}', style: const TextStyle(color: kBrand, fontWeight: FontWeight.w600))),
-            if (k['status'] != 'closed') Align(alignment: Alignment.centerRight, child: TextButton.icon(
-              icon: const Icon(Icons.reply), label: const Text('Reply'),
-              onPressed: () async {
-                final v = await _form('Reply to ${k['name'] ?? 'user'}', {'Reply': ''}, switches: {'Close request': false});
-                if (v == null || v['Reply']!.isEmpty) return;
-                await _do(() => api.adminReplyTicket(k['id'] as String, v['Reply']!, close: v['Close request'] == 'yes'), 'Reply sent');
-              },
-            )),
+            Align(alignment: Alignment.centerRight, child: Wrap(spacing: 4, children: [
+              if ((k['contact'] as String?)?.contains('@') == false)
+                TextButton.icon(icon: const Icon(Icons.call), label: const Text('Call'),
+                    onPressed: () => callNumber(k['contact'] as String?)),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: kBrand),
+                icon: const Icon(Icons.chat_bubble_outline), label: const Text('Open chat'),
+                onPressed: () async {
+                  await Navigator.of(context).push(ChatPage.support(api: api, ticketId: k['id'] as String,
+                      subject: k['subject'] as String, asHost: true, name: k['name'] as String?,
+                      phone: (k['contact'] as String?)?.contains('@') == true ? null : k['contact'] as String?));
+                  _refresh();
+                },
+              ),
+              if (k['status'] != 'closed') TextButton(
+                onPressed: () => _do(() => api.adminReplyTicket(k['id'] as String, 'Marked as solved by Oriwa Host.', close: true), 'Closed'),
+                child: const Text('Close')),
+            ])),
           ])))];
+
+  // ------------------------------------------------------------ chat with anyone
+  Future<void> _chatWith(String? userId, String app, String name, String? phone) async {
+    if (userId == null) { _snack('No account linked'); return; }
+    final v = await _form('Message $name', {'Subject': 'Oriwa support', 'Message': ''});
+    if (v == null || (v['Message'] ?? '').isEmpty) return;
+    try {
+      final id = await api.adminStartChat(userId, app, v['Subject']!, v['Message']!);
+      if (!mounted) return;
+      await Navigator.of(context).push(ChatPage.support(api: api, ticketId: id, subject: v['Subject']!,
+          asHost: true, name: name, phone: phone));
+      _refresh();
+    } on OriwaException catch (e) {
+      _snack(e.message);
+    }
+  }
+
+  // ------------------------------------------------------------ live dashboard
+  final _liveMap = OriwaMapController();
+
+  List<Widget> _live(List<Map<String, dynamic>> links, List<Map<String, dynamic>> caps) {
+    double? d(dynamic v) => v == null ? null : (v as num).toDouble();
+    final pins = <MapPin>[
+      for (final c in caps)
+        if (d(c['lat']) != null && (c['status'] == 'online' || c['status'] == 'on_trip'))
+          MapPin('c-${c['id']}', GeoPoint(d(c['lat'])!, d(c['lng'])!), PinKind.captain,
+              label: '${(c['name'] as String).split(' ').first}${c['status'] == 'on_trip' ? ' (busy)' : ''}'),
+      for (final l in links)
+        MapPin('p-${l['trip_id']}', GeoPoint(d(l['pickup_lat'])!, d(l['pickup_lng'])!), PinKind.rider,
+            label: (l['rider_name'] as String).split(' ').first, onTap: () => _linkActions(l, caps)),
+    ];
+    final free = caps.where((c) => c['status'] == 'online' && c['active_trip'] == null).length;
+    return [
+      ClipRRect(borderRadius: BorderRadius.circular(14), child: SizedBox(height: 300, child: OriwaMap(
+        center: const GeoPoint(kIshakaLat, kIshakaLng), zoom: 13, controller: _liveMap, pins: pins,
+      ))),
+      _hint('Blue = captains (busy when on a trip), purple = passengers waiting or riding. '
+          '$free captain${free == 1 ? '' : 's'} free right now. Tap a passenger to act.'),
+      if (links.isEmpty) _hint('No live trips at the moment.'),
+      for (final l in links) _card(Padding(padding: const EdgeInsets.all(12), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Text('${l['rider_name']}  ↔  ${l['captain_name'] ?? (l['offered_to'] != null ? 'offered to ${l['offered_to']}' : 'NO CAPTAIN YET')}',
+                style: const TextStyle(fontWeight: FontWeight.w800))),
+            Text((l['status'] as String).replaceAll('_', ' '), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
+                color: l['captain_name'] == null ? kWarn : kGood)),
+          ]),
+          Text('${l['pickup_label'] ?? 'Pickup'} → ${l['dropoff_label'] ?? 'Drop-off'} · ${formatUgx((l['fare'] as num) - ((l['discount'] as num?) ?? 0))}'
+              '${l['vehicle_class'] != null ? ' · ${l['vehicle_class']}' : l['kind'] == 'delivery' ? ' · parcel' : ''}'
+              '${l['assigned_by_host'] == true ? ' · allocated by Host' : ''}',
+              style: const TextStyle(color: Colors.black54, fontSize: 12.5)),
+          Text('Passenger ${l['rider_phone'] ?? '—'}${l['captain_name'] != null ? ' · Captain ${l['captain_phone'] ?? '—'} · ${l['plate'] ?? ''}' : ''}',
+              style: const TextStyle(fontSize: 12.5)),
+          const SizedBox(height: 6),
+          Wrap(spacing: 6, runSpacing: 4, children: [
+            FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: kAccent, foregroundColor: kAccentInk),
+              onPressed: () => _allocate(l, caps),
+              icon: const Icon(Icons.swap_horiz),
+              label: Text(l['captain_name'] == null ? 'Allocate captain' : 'Re-allocate')),
+            OutlinedButton.icon(onPressed: () => callNumber(l['rider_phone'] as String?),
+                icon: const Icon(Icons.call), label: const Text('Passenger')),
+            if (l['captain_name'] != null) OutlinedButton.icon(onPressed: () => callNumber(l['captain_phone'] as String?),
+                icon: const Icon(Icons.call), label: const Text('Captain')),
+            OutlinedButton.icon(onPressed: () => _chatWith(l['rider_user_id'] as String?, 'rides', l['rider_name'] as String, l['rider_phone'] as String?),
+                icon: const Icon(Icons.chat_bubble_outline), label: const Text('Passenger')),
+            if (l['captain_user_id'] != null) OutlinedButton.icon(
+                onPressed: () => _chatWith(l['captain_user_id'] as String?, 'captain', l['captain_name'] as String, l['captain_phone'] as String?),
+                icon: const Icon(Icons.chat_bubble_outline), label: const Text('Captain')),
+            TextButton(onPressed: () => _liveMap.fit([GeoPoint(d(l['pickup_lat'])!, d(l['pickup_lng'])!),
+                  if (d(l['captain_lat']) != null) GeoPoint(d(l['captain_lat'])!, d(l['captain_lng'])!)]),
+                child: const Text('Show on map')),
+            TextButton(onPressed: () => _do(() => api.cancelTrip(l['trip_id'] as String, 'cancelled by Oriwa Host'), 'Trip cancelled'),
+                child: const Text('Cancel', style: TextStyle(color: kBad))),
+          ]),
+        ]))),
+    ];
+  }
+
+  void _linkActions(Map<String, dynamic> l, List<Map<String, dynamic>> caps) => showModalBottomSheet<void>(
+        context: context, showDragHandle: true,
+        builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(title: Text('${l['rider_name']} · ${l['pickup_label'] ?? ''}'),
+              subtitle: Text(l['captain_name'] == null ? 'Waiting for a captain' : 'With ${l['captain_name']}')),
+          ListTile(leading: const Icon(Icons.swap_horiz), title: Text(l['captain_name'] == null ? 'Allocate captain' : 'Re-allocate'),
+              onTap: () { Navigator.pop(ctx); _allocate(l, caps); }),
+          ListTile(leading: const Icon(Icons.call), title: const Text('Call passenger'),
+              onTap: () { Navigator.pop(ctx); callNumber(l['rider_phone'] as String?); }),
+        ])),
+      );
+
+  /// Pick a captain for a passenger: free, verified captains, nearest first.
+  Future<void> _allocate(Map<String, dynamic> l, List<Map<String, dynamic>> caps) async {
+    double? d(dynamic v) => v == null ? null : (v as num).toDouble();
+    final pLat = d(l['pickup_lat'])!, pLng = d(l['pickup_lng'])!;
+    double dist(Map<String, dynamic> c) {
+      final la = d(c['lat']), ln = d(c['lng']);
+      if (la == null || ln == null) return 1e9;
+      final dx = (la - pLat) * 111.32, dy = (ln - pLng) * 111.32;
+      return (dx * dx + dy * dy);
+    }
+    final options = caps.where((c) => c['kyc'] == 'approved' && c['active_trip'] == null && c['id'] != l['captain_id']).toList()
+      ..sort((a, b) => dist(a).compareTo(dist(b)));
+    final pick = await showDialog<Map<String, dynamic>>(context: context, builder: (ctx) => SimpleDialog(
+      title: Text('Captain for ${l['rider_name']}'),
+      children: [
+        if (options.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('No free verified captains right now.')),
+        for (final c in options) SimpleDialogOption(
+          onPressed: () => Navigator.pop(ctx, c),
+          child: ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: CircleAvatar(backgroundColor: c['status'] == 'online' ? kGood : Colors.black26,
+                child: Icon(c['product'] == 'car' ? Icons.directions_car : Icons.two_wheeler, color: Colors.white, size: 18)),
+            title: Text(c['name'] as String),
+            subtitle: Text('${c['status']} · ${c['plate'] ?? ''}${c['vehicle_class'] != null ? ' · ${c['vehicle_class']}' : ''}'
+                '${dist(c) < 1e8 ? ' · ${math.sqrt(dist(c)).toStringAsFixed(1)} km' : ''}'),
+          ),
+        ),
+      ],
+    ));
+    if (pick == null) return;
+    await _do(() => api.adminAssignTrip(l['trip_id'] as String, pick['id'] as String), '${pick['name']} allocated to ${l['rider_name']}');
+  }
+
+  // ------------------------------------------------------------ dispatch settings
+  Widget _dispatchCard(Map<String, dynamic> o) => _card(ListTile(
+        title: const Text('Dispatch rules', style: TextStyle(fontWeight: FontWeight.w800)),
+        subtitle: Text('Mode: ${switch (o['dispatch_mode']) {
+              'nearest' => 'nearest free captain',
+              'waiting' => 'longest-waiting captain',
+              _ => 'nearest first, then longest waiting (balanced)',
+            }}\nOffer time ${o['offer_seconds'] ?? 30} s · search radius ${((o['search_radius_m'] as num? ?? 4000) / 1000).toStringAsFixed(1)} km'
+            ' · same-area band ${o['proximity_band_m'] ?? 500} m'),
+        isThreeLine: true,
+        trailing: const Icon(Icons.edit),
+        onTap: () async {
+          final v = await _form('Dispatch rules', {
+            'Mode': (o['dispatch_mode'] as String?) ?? 'balanced',
+            'Offer time (seconds)': '${o['offer_seconds'] ?? 30}',
+            'Search radius (metres)': '${o['search_radius_m'] ?? 4000}',
+            'Same-area band (metres)': '${o['proximity_band_m'] ?? 500}',
+          }, choices: {'Mode': ['balanced', 'nearest', 'waiting']});
+          if (v == null) return;
+          await _do(() => api.adminSetDispatch(mode: v['Mode'], offerSeconds: _int(v['Offer time (seconds)']),
+              radiusM: _int(v['Search radius (metres)']), bandM: _int(v['Same-area band (metres)'])), 'Dispatch rules saved');
+        },
+      ));
+
+  // ------------------------------------------------------------ special layer
+  List<Widget> _special(List<Map<String, dynamic>> classes, List<Map<String, dynamic>> caps) {
+    final applicants = caps.where((c) => c['vehicle_class'] != null).toList()
+      ..sort((a, b) => (a['class_status'] == 'pending' ? 0 : 1).compareTo(b['class_status'] == 'pending' ? 0 : 1));
+    return [
+      const Padding(padding: EdgeInsets.fromLTRB(4, 4, 4, 6),
+          child: Text('Vehicle classes & rates', style: TextStyle(fontWeight: FontWeight.w800))),
+      for (final v in classes) _card(SwitchListTile(
+        title: Text('${v['label']}', style: const TextStyle(fontWeight: FontWeight.w800)),
+        subtitle: Text('${v['description'] ?? ''}\nBase ${formatUgx(v['base'] as num)} · ${formatUgx(v['per_km'] as num)}/km · '
+            '${formatUgx(v['per_min'] as num)}/min · min ${formatUgx(v['min_fare'] as num)}'
+            '${v['serves_standard'] == true ? ' · also takes normal car trips' : ''}'),
+        isThreeLine: true,
+        value: v['enabled'] == true,
+        onChanged: (on) => _saveClass(v, enabled: on),
+        secondary: IconButton(icon: const Icon(Icons.edit), onPressed: () => _editClass(v)),
+      )),
+      _addButton('New vehicle class', () => _editClass(null)),
+      const Padding(padding: EdgeInsets.fromLTRB(4, 12, 4, 6),
+          child: Text('Special captains', style: TextStyle(fontWeight: FontWeight.w800))),
+      if (applicants.isEmpty) _hint('Captains apply from Oriwa Captain → My vehicle. Truck drivers choose Truck when registering.'),
+      for (final c in applicants) _card(Padding(padding: const EdgeInsets.all(12), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Text('${c['name']} · ${c['vehicle_class']}', style: const TextStyle(fontWeight: FontWeight.w800))),
+            Text('${c['class_status']}', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12,
+                color: c['class_status'] == 'approved' ? kGood : c['class_status'] == 'rejected' ? kBad : kWarn)),
+          ]),
+          Text('${[c['vehicle_color'], c['vehicle_make'], c['vehicle_model'], c['vehicle_year']].where((x) => x != null).join(' ')}'
+              ' · ${c['plate'] ?? ''}${c['capacity'] != null ? ' · ${c['capacity']}' : ''} · ★ ${c['rating']}'
+              '${c['host_grade'] != null ? ' · grade ${c['host_grade']}/5' : ''} · KYC ${c['kyc']}',
+              style: const TextStyle(color: Colors.black54, fontSize: 12.5)),
+          const SizedBox(height: 6),
+          Wrap(spacing: 8, runSpacing: 6, children: [
+            OutlinedButton.icon(onPressed: () => _showDocuments(c), icon: const Icon(Icons.photo_library_outlined, size: 18),
+                label: const Text('ID, licence & car photos')),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: kGood),
+              onPressed: () async {
+                final v = await _form('Approve ${c['name']}', {'Oriwa grade (1–5)': '${c['host_grade'] ?? 4}'});
+                if (v == null) return;
+                await _do(() => api.adminSetClassStatus(c['id'] as String, 'approved', grade: _int(v['Oriwa grade (1–5)'])),
+                    '${c['name']} approved for ${c['vehicle_class']}');
+              },
+              child: Text(c['class_status'] == 'approved' ? 'Change grade' : 'Approve & grade')),
+            if (c['class_status'] != 'rejected') OutlinedButton(
+                onPressed: () => _do(() => api.adminSetClassStatus(c['id'] as String, 'rejected'), '${c['name']} not approved'),
+                child: Text(c['class_status'] == 'approved' ? 'Remove from class' : 'Reject')),
+          ]),
+        ]))),
+    ];
+  }
+
+  Future<void> _saveClass(Map<String, dynamic> v, {bool? enabled}) => _do(() => api.adminSaveClass(
+        code: v['code'] as String, label: v['label'] as String, description: v['description'] as String?,
+        product: v['product'] as String, base: (v['base'] as num).toInt(), perKm: (v['per_km'] as num).toInt(),
+        perMin: (v['per_min'] as num).toInt(), minFare: (v['min_fare'] as num).toInt(),
+        enabled: enabled ?? v['enabled'] == true, servesStandard: v['serves_standard'] == true, sort: (v['sort'] as num?)?.toInt() ?? 0),
+      enabled == null ? 'Class saved' : (enabled ? '${v['label']} on' : '${v['label']} off'));
+
+  Future<void> _editClass(Map<String, dynamic>? v) async {
+    final r = await _form(v == null ? 'New vehicle class' : 'Edit ${v['label']}', {
+      'Code': (v?['code'] as String?) ?? 'pickup',
+      'Name': (v?['label'] as String?) ?? '',
+      'Description': (v?['description'] as String?) ?? '',
+      'Base service': (v?['product'] as String?) ?? 'car',
+      'Base fare UGX': '${v?['base'] ?? 5000}',
+      'Per km UGX': '${v?['per_km'] ?? 1500}',
+      'Per minute UGX': '${v?['per_min'] ?? 100}',
+      'Minimum fare UGX': '${v?['min_fare'] ?? 8000}',
+      'Order in list': '${v?['sort'] ?? 9}',
+    }, choices: {'Base service': ['car', 'boda']},
+       switches: {'Enabled': v == null || v['enabled'] == true, 'Also takes normal car trips': v?['serves_standard'] == true});
+    if (r == null) return;
+    final nums = [r['Base fare UGX'], r['Per km UGX'], r['Per minute UGX'], r['Minimum fare UGX']].map(_int).toList();
+    if (nums.any((x) => x == null)) { _snack('Rates must be whole numbers'); return; }
+    await _do(() => api.adminSaveClass(code: r['Code']!, label: r['Name']!, description: r['Description']!.isEmpty ? null : r['Description'],
+        product: r['Base service']!, base: nums[0]!, perKm: nums[1]!, perMin: nums[2]!, minFare: nums[3]!,
+        enabled: r['Enabled'] == 'yes', servesStandard: r['Also takes normal car trips'] == 'yes', sort: _int(r['Order in list']) ?? 0),
+        'Class saved');
+  }
+
+  // ------------------------------------------------------------ places
+  List<Widget> _places(List<Map<String, dynamic>> rows) => [
+        _addButton('Add a place (search or pin on map)', () => _editPlace(null)),
+        _hint('Places appear first in Oriwa Rides → Where to, and as pins on the rider map.'),
+        for (final p in rows) _card(ListTile(
+          leading: Icon(Icons.place, color: p['active'] == true ? kAccent : Colors.black26),
+          title: Text(p['name'] as String, style: const TextStyle(fontWeight: FontWeight.w800)),
+          subtitle: Text('${p['area'] ?? ''} · ${(p['lat'] as num).toStringAsFixed(5)}, ${(p['lng'] as num).toStringAsFixed(5)}'
+              '${p['active'] == true ? '' : ' · hidden'}'),
+          onTap: () => _editPlace(p),
+          trailing: IconButton(icon: const Icon(Icons.delete_outline, color: kBad),
+              onPressed: () => _do(() => api.adminDeletePlace(p['id'] as String), 'Place deleted')),
+        )),
+      ];
+
+  Future<void> _editPlace(Map<String, dynamic>? p) async {
+    final name = TextEditingController(text: (p?['name'] as String?) ?? '');
+    final area = TextEditingController(text: (p?['area'] as String?) ?? 'Bushenyi');
+    GeoPoint? at = p == null ? null : GeoPoint((p['lat'] as num).toDouble(), (p['lng'] as num).toDouble());
+    var active = p == null || p['active'] == true;
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, set) => AlertDialog(
+      insetPadding: const EdgeInsets.all(12),
+      title: Text(p == null ? 'Add a place' : 'Edit place'),
+      content: SizedBox(width: 520, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: name, decoration: const InputDecoration(labelText: 'Name (e.g. Kizinda, Lagos Berlin Hotel)')),
+        TextField(controller: area, decoration: const InputDecoration(labelText: 'Area')),
+        const SizedBox(height: 10),
+        Text(at == null ? 'Tap the map where the place is' : 'Pinned: ${at!.lat.toStringAsFixed(5)}, ${at!.lng.toStringAsFixed(5)}',
+            style: TextStyle(color: at == null ? kWarn : kGood, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 6),
+        ClipRRect(borderRadius: BorderRadius.circular(12), child: SizedBox(height: 300, child: OriwaMap(
+          center: at ?? const GeoPoint(kIshakaLat, kIshakaLng), zoom: 14, tilt3d: false,
+          pins: [if (at != null) MapPin('new', at!, PinKind.place, label: name.text.isEmpty ? 'Here' : name.text)],
+          onTap: (g) => set(() => at = g),
+        ))),
+        SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Show to riders'), value: active,
+            onChanged: (v) => set(() => active = v)),
+      ]))),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+      ],
+    )));
+    if (ok != true) return;
+    final pt = at;
+    if (pt == null) { _snack('Tap the map to pin the place'); return; }
+    await _do(() => api.adminSavePlace(id: p?['id'] as String?, name: name.text.trim(), area: area.text.trim(),
+        lat: pt.lat, lng: pt.lng, active: active), 'Place saved');
+  }
+
 }

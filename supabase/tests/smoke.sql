@@ -118,6 +118,7 @@ select public.admin_set_kyc(:'cb_id', 'approved');
 select public.admin_set_kyc(:'cf_id', 'approved');
 select public.admin_adjust_wallet(:'cn_id', 9000, 'Float paid at Oriwa office');
 select public.admin_adjust_wallet(:'cb_id', 500, 'Float paid at Oriwa office');
+select public.admin_set_dispatch('waiting');   -- these first checks exercise the waiting-longest queue
 reset role;
 select t.ok((select wallet from public.captain_private where captain_id = :'cn_id') = 9000, 'Tumusiime float UGX 9,000');
 select t.ok((select count(*) from public.wallet_ledger where kind = 'adjustment') = 2, 'float top-ups recorded in the ledger');
@@ -488,5 +489,152 @@ select test_login(:'R4'); set role authenticated;
 select t.expect_error($q$select public.request_trip('boda', -0.5440, 30.1375, 'A', -0.5385, 30.1850, 'B', 'cash')$q$,
   'suspended', 'a suspended rider cannot request trips');
 reset role;
+
+\echo '--- v3: 30-second offers + proximity/availability modes'
+select test_login(:'AD'); set role authenticated; select public.admin_set_dispatch('balanced', 30); reset role;
+select test_login(:'CB'); set role authenticated; select public.captain_set_status('online', -0.5441, 30.1376); reset role;  -- 15 m, just came online
+select test_login(:'R1'); set role authenticated;
+select (public.request_trip('boda', -0.5440, 30.1375, 'Ishaka Town', -0.5385, 30.1850, 'Bushenyi Town', 'momo')).id as v1 \gset
+reset role;
+select t.ok((select offer_captain_id from public.trips where id = :'v1') = :'cn_id',
+  'balanced: both captains are in the same 500 m band, so the one waiting longer gets it');
+select t.ok((select offer_expires_at > now() + interval '25 seconds' from public.trips where id = :'v1'),
+  'captains get 30 seconds to accept');
+select test_login(:'R1'); set role authenticated; select public.cancel_trip(:'v1'); reset role;
+select test_login(:'AD'); set role authenticated; select public.admin_set_dispatch('nearest'); reset role;
+select test_login(:'R1'); set role authenticated;
+select (public.request_trip('boda', -0.5440, 30.1375, 'Ishaka Town', -0.5385, 30.1850, 'Bushenyi Town', 'momo')).id as v2 \gset
+reset role;
+select t.ok((select offer_captain_id from public.trips where id = :'v2') = :'cb_id', 'nearest mode: the closest free captain gets it');
+select test_login(:'R1'); set role authenticated; select public.cancel_trip(:'v2'); reset role;
+select test_login(:'AD'); set role authenticated; select public.admin_set_dispatch('balanced');
+select t.expect_error('select public.admin_set_dispatch(null, 5)', '10–120', 'offer time is kept between 10 and 120 s');
+reset role;
+
+\echo '--- v3: contact + chat only while the trip is on'
+select test_login(:'R1'); set role authenticated;
+select (public.request_trip('boda', -0.5440, 30.1375, 'Ishaka Town', -0.5385, 30.1850, 'Bushenyi Town', 'momo')).id as v3 \gset
+select t.expect_error(format('select public.trip_contact(%L)', :'v3'), 'only while', 'no phone numbers before a captain accepts');
+reset role;
+select test_login(:'CN'); set role authenticated; select public.accept_trip(:'v3'); reset role;
+select test_login(:'R1'); set role authenticated;
+select t.ok((public.trip_contact(:'v3') ->> 'phone') = '0780000001', 'rider gets the captain''s number to call');
+select public.send_trip_message(:'v3', 'I am at the Shell station');
+reset role;
+select test_login(:'CN'); set role authenticated;
+select t.ok((public.trip_contact(:'v3') ->> 'phone') = '0770000001', 'captain gets the passenger''s number to confirm');
+select public.send_trip_message(:'v3', 'Coming, 2 minutes');
+reset role;
+select test_login(:'R2'); set role authenticated;
+select t.ok((select count(*) from public.trip_messages) = 0, 'nobody else can read the trip chat');
+select t.expect_error(format('select public.send_trip_message(%L, ''hi'')', :'v3'), 'not your trip', 'outsiders cannot post in a trip chat');
+select (public.request_trip('boda', -0.5440, 30.1375, 'Ishaka Town', -0.5300, 30.1650, 'Nyakabirizi', 'momo')).id as v4 \gset
+reset role;
+select test_login(:'R1'); set role authenticated;
+select t.ok((select count(*) from public.trip_messages where trip_id = :'v3') = 2, 'rider sees both messages');
+reset role;
+select t.ok((select offer_captain_id from public.trips where id = :'v4') = :'cb_id', 'a captain on a trip is never offered another');
+select test_login(:'CN'); set role authenticated;
+select t.expect_error(format('select public.claim_trip(%L)', :'v4'), 'finish your current trip', 'one task at a time: no picking while on a trip');
+select public.advance_trip(:'v3', 'arrived'); select public.advance_trip(:'v3', 'in_progress'); select public.advance_trip(:'v3', 'completed');
+reset role;
+select test_login(:'R1'); set role authenticated;
+select t.expect_error(format('select public.send_trip_message(%L, ''thanks'')', :'v3'), 'chat opens', 'chat closes when the trip ends');
+reset role;
+
+\echo '--- v3: Host allocates and overrides'
+select test_login(:'AD'); set role authenticated;
+select public.admin_assign_trip(:'v4', :'cn_id');
+reset role;
+select t.ok((select status = 'accepted' and captain_id = :'cn_id' and assigned_by_host from public.trips where id = :'v4'),
+  'Host can allocate a captain to a waiting passenger');
+select t.ok((select status from public.captains where id = :'cn_id') = 'on_trip', 'the allocated captain is busy');
+select test_login(:'AD'); set role authenticated;
+select public.admin_assign_trip(:'v4', :'cb_id');
+reset role;
+select t.ok((select captain_id from public.trips where id = :'v4') = :'cb_id', 'Host can re-allocate to another captain');
+select t.ok((select status from public.captains where id = :'cn_id') = 'online', 'the replaced captain is freed');
+select test_login(:'R3'); set role authenticated;
+select (public.request_trip('boda', -0.5440, 30.1375, 'Ishaka Town', -0.5385, 30.1850, 'Bushenyi Town', 'momo')).id as v5 \gset
+reset role;
+select test_login(:'AD'); set role authenticated;
+select t.expect_error(format('select public.admin_assign_trip(%L, %L)', :'v5', :'cb_id'), 'already on a trip',
+  'Host cannot give a busy captain a second passenger');
+select t.ok(jsonb_array_length(public.admin_snapshot() -> 'links') = 2, 'Host dashboard lists who is linked to whom');
+select t.ok((select l ->> 'captain_name' from jsonb_array_elements(public.admin_snapshot() -> 'links') l
+             where l ->> 'trip_id' = :'v4') = 'Ahimbisibwe Joel', 'links show the captain serving each passenger');
+select public.cancel_trip(:'v4', 'test'); select public.cancel_trip(:'v5', 'test');
+reset role;
+select test_login(:'R2'); set role authenticated;
+select t.expect_error(format('select public.admin_assign_trip(%L, %L)', :'v5', :'cn_id'), 'admins only', 'only Host can allocate');
+reset role;
+
+\echo '--- v3: Host-managed places'
+select test_login(:'R1'); set role authenticated;
+select t.ok(jsonb_array_length(public.app_config('rides') -> 'places') = 4, 'riders get the saved Bushenyi–Ishaka places');
+select t.expect_error($q$select public.admin_save_place(null, 'X', null, 0, 0)$q$, 'admins only', 'riders cannot add places');
+reset role;
+select test_login(:'AD'); set role authenticated; select public.admin_save_place(null, 'Kizinda', 'Bushenyi', -0.4900, 30.2000); reset role;
+select test_login(:'R1'); set role authenticated;
+select t.ok(jsonb_array_length(public.app_config('rides') -> 'places') = 5, 'a place Host adds appears in Where to');
+reset role;
+
+\echo '--- v3: support chat'
+select test_login(:'R2'); set role authenticated;
+select (public.submit_ticket('rides', 'MoMo', 'The payment prompt did not show')).id as k2 \gset
+reset role;
+select test_login(:'AD'); set role authenticated; select public.send_support_message(:'k2', 'Please try again now'); reset role;
+select t.ok((select status from public.support_tickets where id = :'k2') = 'answered', 'Host chats back');
+select test_login(:'R2'); set role authenticated;
+select public.send_support_message(:'k2', 'It worked, thanks');
+select t.ok((select count(*) from public.support_messages where ticket_id = :'k2') = 3, 'the rider sees the whole conversation');
+reset role;
+select test_login(:'R3'); set role authenticated;
+select t.ok((select count(*) from public.support_messages where ticket_id = :'k2') = 0, 'other people cannot read it');
+reset role;
+select test_login(:'AD'); set role authenticated;
+select (public.admin_start_chat(:'CN', 'captain', 'Float', 'Please top up before the evening rush')).id as k3 \gset
+reset role;
+select test_login(:'CN'); set role authenticated;
+select t.ok((select count(*) from public.support_messages where ticket_id = :'k3') = 1, 'Host can start a chat with a captain');
+reset role;
+
+\echo '--- v3: special layer (vehicle classes, trucks, chosen captain)'
+select test_login(:'CF'); set role authenticated;
+select public.captain_apply_class('small_truck', 'Isuzu', 'Elf', 'White', 2015, '2 tonnes');
+reset role;
+select t.ok((select class_status = 'pending' and product = 'car' from public.captains where id = :'cf_id'), 'a truck captain applies and waits for Host');
+select test_login(:'R1'); set role authenticated;
+select t.expect_error(format('select public.request_trip(''car'', -0.5440, 30.1375, ''A'', -0.5385, 30.1850, ''B'', ''momo'',
+  p_vehicle_class => ''small_truck'', p_preferred_captain => %L)', :'cf_id'), 'not available', 'unapproved captains cannot be chosen');
+reset role;
+select test_login(:'AD'); set role authenticated;
+select t.expect_error(format('select public.admin_set_class_status(%L, ''approved'', 9)', :'cf_id'), 'grade', 'grades are 1–5');
+select public.admin_set_class_status(:'cf_id', 'approved', 4);
+select public.admin_save_class('small_truck', 'Small Truck', 'Light goods', 'car', 15000, 3000, 100, 25000);
+reset role;
+select test_login(:'CF'); set role authenticated; select public.captain_set_status('online', -0.5350, 30.1520); reset role;
+select test_login(:'R1'); set role authenticated;
+select t.ok((select (x ->> 'available')::int from jsonb_array_elements(public.quote_classes(-0.5440, 30.1375, -0.5385, 30.1850)) x
+             where x ->> 'code' = 'small_truck') = 1, 'riders see how many trucks are free nearby');
+select t.ok((select (x ->> 'fare')::int from jsonb_array_elements(public.quote_classes(-0.5440, 30.1375, -0.5385, 30.1850)) x
+             where x ->> 'code' = 'small_truck') = 37500, 'class price uses Host''s truck rates (15,000 + 3,000/km + 100/min)');
+select t.ok((select x ->> 'make' = 'Isuzu' and (x ->> 'grade')::int = 4 and jsonb_typeof(x -> 'photos') = 'object'
+             from jsonb_array_elements(public.class_captains('small_truck', -0.5440, 30.1375)) x), 'riders see the truck, its grade and photos');
+select t.ok((select count(*) from storage.objects where name = :'cf_id' || '/vehicle_outside.jpg') = 1,
+  'riders can open the vehicle photos of a special-class captain');
+select t.ok((select count(*) from storage.objects where name = :'cf_id' || '/national_id.jpg') = 0,
+  '…but never their ID or licence');
+select (public.request_trip('car', -0.5440, 30.1375, 'Ishaka Town', -0.5385, 30.1850, 'Bushenyi Town', 'momo')).id as v6 \gset
+reset role;
+select t.ok((select offer_captain_id is null from public.trips where id = :'v6'), 'truck captains are not sent ordinary car trips');
+select test_login(:'R1'); set role authenticated; select public.cancel_trip(:'v6');
+select (public.request_trip('car', -0.5440, 30.1375, 'Ishaka Town', -0.5385, 30.1850, 'Bushenyi Town', 'momo',
+        p_parcel_note => 'Sofa and bed', p_vehicle_class => 'small_truck', p_preferred_captain => :'cf_id')).id as v7 \gset
+reset role;
+select t.ok((select offer_captain_id = :'cf_id' and vehicle_class = 'small_truck' and fare = 37500 from public.trips where id = :'v7'),
+  'the chosen truck captain gets the special order at the class price');
+select test_login(:'CF'); set role authenticated; select public.accept_trip(:'v7'); reset role;
+select t.ok((select status from public.trips where id = :'v7') = 'accepted', 'special order accepted');
 
 \echo 'PASS: all Oriwa Supabase database checks'

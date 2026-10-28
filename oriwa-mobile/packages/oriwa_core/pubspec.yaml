@@ -1,6 +1,6 @@
 name: oriwa_core
 description: Shared Oriwa models, Supabase client, sign-in and location helpers for Oriwa Rides, Oriwa Captain and Oriwa Host.
-version: 0.2.0
+version: 0.4.0
 publish_to: none
 
 environment:
@@ -13,6 +13,10 @@ dependencies:
   supabase_flutter: ^2.8.0
   geolocator: ^13.0.1
   image_picker: ^1.1.2
+  url_launcher: ^6.3.0
+  flutter_map: ^6.1.0
+  latlong2: ^0.9.1
+  google_maps_flutter: ^2.9.0
 
 flutter:
   assets:

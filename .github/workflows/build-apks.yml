@@ -47,8 +47,33 @@ jobs:
         working-directory: oriwa-mobile/apps/${{ matrix.app }}
         run: |
           M=android/app/src/main/AndroidManifest.xml
-          sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>\n    <application#' "$M"
+          python3 - "$M" <<'PY'
+          import sys
+          p = sys.argv[1]; s = open(p).read()
+          perms = ''.join(f'    <uses-permission android:name="android.permission.{x}"/>\n'
+                          for x in ['INTERNET', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'VIBRATE', 'CAMERA'])
+          queries = ('    <queries>\n'
+                     '        <intent><action android:name="android.intent.action.DIAL"/><data android:scheme="tel"/></intent>\n'
+                     '        <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent>\n'
+                     '        <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="google.navigation"/></intent>\n'
+                     '    </queries>\n')
+          s = s.replace('<application', perms + queries + '    <application', 1)
+          open(p, 'w').write(s)
+          PY
           sed -i 's#android:label="[^"]*"#android:label="${{ matrix.label }}"#' "$M"
+
+      - name: Google Maps key (optional — 3D map with street labels)
+        working-directory: oriwa-mobile/apps/${{ matrix.app }}
+        env:
+          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY || vars.MAPS_API_KEY }}
+        run: |
+          if [ -n "$MAPS_API_KEY" ]; then
+            sed -i "s#</application>#    <meta-data android:name=\"com.google.android.geo.API_KEY\" android:value=\"$MAPS_API_KEY\"/>\n    </application>#" android/app/src/main/AndroidManifest.xml
+            echo "GMAPS_DEFINE=--dart-define=GMAPS=1" >> "$GITHUB_ENV"
+            echo "Google Maps on"
+          else
+            echo "No MAPS_API_KEY set — using OpenStreetMap"
+          fi
 
       - name: Oriwa launcher icon
         working-directory: oriwa-mobile/apps/${{ matrix.app }}
@@ -67,7 +92,7 @@ jobs:
           DEFINES=""
           if [ -n "$SUPABASE_URL" ]; then DEFINES="$DEFINES --dart-define=SUPABASE_URL=$SUPABASE_URL"; fi
           if [ -n "$SUPABASE_ANON_KEY" ]; then DEFINES="$DEFINES --dart-define=SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"; fi
-          flutter build apk --release $DEFINES
+          flutter build apk --release $DEFINES $GMAPS_DEFINE --build-number=${{ github.run_number }}
 
       - name: Rename APK
         working-directory: oriwa-mobile/apps/${{ matrix.app }}

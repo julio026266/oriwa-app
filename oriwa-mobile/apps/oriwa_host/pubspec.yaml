@@ -1,7 +1,7 @@
 name: oriwa_host
 description: Oriwa Host — admin control centre for dispatch, rates, surge, driver verification and settlements.
 publish_to: none
-version: 0.3.0
+version: 0.4.0
 
 environment:
   sdk: ">=3.3.0 <4.0.0"

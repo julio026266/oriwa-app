@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'config.dart';
 import 'models.dart';
 import 'oriwa_api.dart';
+import 'chat_page.dart';
 
 // =====================================================================
 // Help & Support — used by Oriwa Rides and Oriwa Captain; Host replies in-app
@@ -57,7 +58,7 @@ class _HelpPageState extends State<HelpPage> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Help & Support'), backgroundColor: kBrand, foregroundColor: Colors.white),
         body: RefreshIndicator(onRefresh: _load, child: ListView(padding: const EdgeInsets.all(16), children: [
-          const Text('Tell Oriwa Host what happened', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+          const Text('Chat with Oriwa Host', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
           const SizedBox(height: 10),
           TextField(controller: _subject, decoration: const InputDecoration(labelText: 'Subject', border: OutlineInputBorder())),
           const SizedBox(height: 10),
@@ -72,7 +73,12 @@ class _HelpPageState extends State<HelpPage> {
           if (tickets != null && tickets!.isEmpty) const Text('No requests yet.', style: TextStyle(color: Colors.black54)),
           for (final k in tickets ?? const <SupportTicket>[]) Card(
             elevation: 0, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Color(0xFFE1E6DF))),
-            child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child: InkWell(borderRadius: BorderRadius.circular(12),
+              onTap: () async {
+                await Navigator.of(context).push(ChatPage.support(api: api, ticketId: k.id, subject: k.subject));
+                _load();
+              },
+              child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
                 Expanded(child: Text(k.subject, style: const TextStyle(fontWeight: FontWeight.w800))),
                 Text(k.status, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12,
@@ -85,10 +91,14 @@ class _HelpPageState extends State<HelpPage> {
                 decoration: BoxDecoration(color: const Color(0xFFE7F5EE), borderRadius: BorderRadius.circular(10)),
                 child: Text('Oriwa Host: ${k.reply}', style: const TextStyle(color: kBrand, fontWeight: FontWeight.w600)),
               ),
-              if (k.status != 'closed') Align(alignment: Alignment.centerRight, child: TextButton(
-                  onPressed: () async { try { await api.closeTicket(k.id); _load(); } catch (_) {} },
-                  child: const Text('Mark as solved'))),
-            ])),
+              Align(alignment: Alignment.centerRight, child: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (k.status != 'closed') TextButton(
+                    onPressed: () async { try { await api.closeTicket(k.id); _load(); } catch (_) {} },
+                    child: const Text('Mark as solved')),
+                const Text('Open chat', style: TextStyle(color: kBrand, fontWeight: FontWeight.w800)),
+                const Icon(Icons.chevron_right, color: kBrand),
+              ])),
+            ]))),
           ),
         ])),
       );

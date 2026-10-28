@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:oriwa_core/oriwa_core.dart';
 
+import 'alert.dart';
+
 Future<void> main() async {
   await initOriwa();
   runApp(const OriwaCaptainApp());
@@ -77,8 +79,11 @@ class _RegisterCaptainState extends State<RegisterCaptain> {
     (name: TextEditingController(), phone: TextEditingController()),
     (name: TextEditingController(), phone: TextEditingController()),
   ];
-  String product = 'boda';
+  String product = 'boda';   // boda | car | truck
+  String truckClass = 'small_truck';
   String permit = 'A';
+  final make = TextEditingController(), model = TextEditingController(),
+      color = TextEditingController(), capacity = TextEditingController();
   bool busy = false;
   String? error;
 
@@ -87,14 +92,22 @@ class _RegisterCaptainState extends State<RegisterCaptain> {
     final filled = contacts.where((c) => c.name.text.trim().isNotEmpty && c.phone.text.trim().isNotEmpty).toList();
     if (missing) { setState(() => error = 'Please fill in every field.'); return; }
     if (filled.length < 2) { setState(() => error = 'Add at least two emergency contacts with a name and phone number.'); return; }
+    if (product != 'boda' && (make.text.trim().isEmpty || model.text.trim().isEmpty)) {
+      setState(() => error = 'Add your vehicle make and model.'); return;
+    }
     setState(() { busy = true; error = null; });
     try {
       await api.registerCaptain(
-        name: f['name']!.text.trim(), phone: f['phone']!.text.trim(), product: product,
+        name: f['name']!.text.trim(), phone: f['phone']!.text.trim(), product: product == 'boda' ? 'boda' : 'car',
         plate: f['plate']!.text.trim(), helmet: f['helmet']!.text.trim(), nin: f['nin']!.text.trim(),
         permitClass: permit, stage: f['stage']!.text.trim(),
         emergencyContacts: [for (final c in filled) {'name': c.name.text.trim(), 'phone': c.phone.text.trim()}],
       );
+      if (make.text.trim().isNotEmpty && model.text.trim().isNotEmpty) {
+        await api.applyClass(code: product == 'truck' ? truckClass : null, make: make.text.trim(), model: model.text.trim(),
+            color: color.text.trim().isEmpty ? null : color.text.trim(),
+            capacity: capacity.text.trim().isEmpty ? null : capacity.text.trim());
+      }
       widget.onDone();
     } on OriwaException catch (e) {
       setState(() { error = e.message; busy = false; });
@@ -121,10 +134,37 @@ class _RegisterCaptainState extends State<RegisterCaptain> {
             segments: const [
               ButtonSegment(value: 'boda', label: Text('Boda'), icon: Icon(Icons.two_wheeler)),
               ButtonSegment(value: 'car', label: Text('Car'), icon: Icon(Icons.directions_car)),
+              ButtonSegment(value: 'truck', label: Text('Truck'), icon: Icon(Icons.local_shipping)),
             ],
             selected: {product},
-            onSelectionChanged: (s) => setState(() { product = s.first; permit = product == 'boda' ? 'A' : 'B'; }),
+            onSelectionChanged: (s) => setState(() {
+              product = s.first;
+              permit = product == 'boda' ? 'A' : product == 'car' ? 'B' : 'CM';
+            }),
           )),
+          if (product == 'truck') Padding(padding: const EdgeInsets.only(bottom: 10), child: SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'small_truck', label: Text('Small truck')),
+              ButtonSegment(value: 'big_truck', label: Text('Big truck')),
+            ],
+            selected: {truckClass},
+            onSelectionChanged: (s) => setState(() { truckClass = s.first; permit = truckClass == 'big_truck' ? 'CH' : 'CM'; }),
+          )),
+          if (product != 'boda') ...[
+            Row(children: [
+              Expanded(child: _field(make, 'Make', hint: product == 'truck' ? 'Isuzu' : 'Toyota')),
+              const SizedBox(width: 8),
+              Expanded(child: _field(model, 'Model', hint: product == 'truck' ? 'Elf' : 'Premio')),
+            ]),
+            Row(children: [
+              Expanded(child: _field(color, 'Colour', hint: 'White')),
+              const SizedBox(width: 8),
+              Expanded(child: _field(capacity, product == 'truck' ? 'Load capacity' : 'Seats', hint: product == 'truck' ? '3 tonnes' : '4 seats')),
+            ]),
+            if (product == 'truck') const Padding(padding: EdgeInsets.only(bottom: 10), child: Text(
+                'Trucks join Oriwa Special. Oriwa Host checks your photos, approves you and sets your grade.',
+                style: TextStyle(color: Colors.black54))),
+          ],
           _field(f['plate']!, 'Number plate', hint: 'UFR 221K'),
           _field(f['helmet']!, product == 'boda' ? 'Helmet / stage ID number' : 'Driver ID badge', hint: 'ISH-012'),
           _field(f['nin']!, 'National ID number (NIN)'),
@@ -134,6 +174,10 @@ class _RegisterCaptainState extends State<RegisterCaptain> {
             items: const [
               DropdownMenuItem(value: 'A', child: Text('Class A (motorcycle)')),
               DropdownMenuItem(value: 'B', child: Text('Class B (car)')),
+              DropdownMenuItem(value: 'C', child: Text('Class C (light truck)')),
+              DropdownMenuItem(value: 'CM', child: Text('Class CM (medium truck)')),
+              DropdownMenuItem(value: 'CH', child: Text('Class CH (heavy truck)')),
+              DropdownMenuItem(value: 'DL', child: Text('Class DL (minibus / van)')),
             ],
             onChanged: (v) => setState(() => permit = v ?? permit),
           )),
@@ -180,6 +224,11 @@ class _CaptainHomeState extends State<CaptainHome> {
   List<Trip> active = [];
   int openCount = 0;
   List<({String id, String title, String? body})> banners = const [];
+  AppConfig? cfg;
+  int offerSeconds = 30, boardRefresh = 30;
+  final alert = OfferAlert();
+  final _seenOffers = <String>{};
+  final mapCtl = OriwaMapController();
   final _subs = <StreamSubscription>[];
   Timer? _gps, _tick, _board;
   DateTime _lastNudge = DateTime.fromMillisecondsSinceEpoch(0);
@@ -195,7 +244,13 @@ class _CaptainHomeState extends State<CaptainHome> {
       _syncTimers();
     }));
     _subs.add(api.watchCaptainPrivate(widget.captainId).listen((p) { if (mounted) setState(() => priv = p); }));
-    _subs.add(api.watchOffers(widget.captainId).listen((o) { if (mounted) setState(() => offers = o); }));
+    _subs.add(api.watchOffers(widget.captainId).listen((o) {
+      if (!mounted) return;
+      final fresh = o.where((t) => !_seenOffers.contains(t.id)).toList();
+      _seenOffers.addAll(o.map((t) => t.id));
+      setState(() => offers = o);
+      if (fresh.isNotEmpty) alert.ring();   // engine-start sound + vibration
+    }));
     _subs.add(api.watchCaptainTrips(widget.captainId).listen((t) { if (mounted) setState(() => active = t); }));
     _loadDocs();
     _loadBanners();
@@ -221,7 +276,9 @@ class _CaptainHomeState extends State<CaptainHome> {
   Future<void> _loadBanners() async {
     try {
       final c = await api.appConfig('captain');
-      if (mounted) setState(() => banners = c.announcements);
+      if (mounted) {
+        setState(() { cfg = c; banners = c.announcements; offerSeconds = c.offerSeconds; boardRefresh = c.boardRefreshS; });
+      }
     } catch (_) {}
   }
 
@@ -241,7 +298,7 @@ class _CaptainHomeState extends State<CaptainHome> {
     }
     if (me != null && me!.online && _board == null) {
       _refreshBoardCount();
-      _board = Timer.periodic(const Duration(seconds: 8), (_) => _refreshBoardCount());
+      _board = Timer.periodic(Duration(seconds: boardRefresh), (_) => _refreshBoardCount());
     } else if (me == null || !me!.online) {
       _board?.cancel();
       _board = null;
@@ -311,7 +368,8 @@ class _CaptainHomeState extends State<CaptainHome> {
   }
 
   Future<void> _openBoard() async {
-    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => OpenRequestsPage(api: api)));
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => OpenRequestsPage(api: api,
+        refreshSeconds: boardRefresh, me: me, classes: cfg?.classes ?? const [])));
     _refreshBoardCount();
   }
 
@@ -321,6 +379,7 @@ class _CaptainHomeState extends State<CaptainHome> {
   void dispose() {
     for (final s in _subs) { s.cancel(); }
     _gps?.cancel(); _tick?.cancel(); _board?.cancel();
+    alert.dispose();
     super.dispose();
   }
 
@@ -372,6 +431,7 @@ class _CaptainHomeState extends State<CaptainHome> {
                 else _waitingCard(),
                 const SizedBox(height: 12),
                 _walletCard(),
+                if (c.approved) ...[const SizedBox(height: 12), _vehicleCard(c)],
                 if (missingDocs.isEmpty && c.approved) ...[
                   const SizedBox(height: 12),
                   _documentsSummary(),
@@ -503,7 +563,7 @@ class _CaptainHomeState extends State<CaptainHome> {
   Widget _waitingCard() => _card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text("You're online", style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
-        const Text('You\'re in the queue — the captain who has waited longest gets the next nearby request.',
+        const Text('Requests go to the nearest free captains first; among captains equally close, whoever has waited longest gets it.',
             style: TextStyle(color: Colors.black54)),
         const SizedBox(height: 12),
         const LinearProgressIndicator(color: kBrand),
@@ -517,10 +577,13 @@ class _CaptainHomeState extends State<CaptainHome> {
       ]));
 
   Widget _offerCard(Trip t) {
-    final left = t.offerExpiresAt == null ? 12.0 : t.offerExpiresAt!.difference(DateTime.now()).inMilliseconds / 1000.0;
+    final total = offerSeconds.toDouble();
+    final left = t.offerExpiresAt == null ? total : t.offerExpiresAt!.difference(DateTime.now()).inMilliseconds / 1000.0;
+    final me0 = me;
     return _card(border: kAccent, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
-        Expanded(child: Text(t.isDelivery ? 'New parcel delivery' : 'New ${t.product} request',
+        Expanded(child: Text(t.isDelivery ? 'New parcel delivery' : t.vehicleClass != null ? 'New ${_classLabel(t.vehicleClass)} order'
+            : 'New ${t.product} request',
             style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
         Text(formatUgx(t.fare), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: kBrand)),
       ]),
@@ -530,11 +593,16 @@ class _CaptainHomeState extends State<CaptainHome> {
       const SizedBox(height: 10),
       _place(Icons.trip_origin, kBrand, 'Pickup', t.pickupLabel ?? 'Pickup'),
       _place(Icons.place, kAccent, 'Drop-off', t.dropoffLabel ?? 'Drop-off'),
+      if (t.parcelNote != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text('Load: ${t.parcelNote}',
+          style: const TextStyle(fontWeight: FontWeight.w700))),
+      const SizedBox(height: 8),
+      _tripMap(t, me0, height: 160),
       const SizedBox(height: 10),
       ClipRRect(borderRadius: BorderRadius.circular(4), child: LinearProgressIndicator(
-          value: (left / 12).clamp(0.0, 1.0), color: kAccent, backgroundColor: const Color(0xFFE9EDE8), minHeight: 6)),
+          value: (left / total).clamp(0.0, 1.0), color: kAccent, backgroundColor: const Color(0xFFE9EDE8), minHeight: 8)),
       const SizedBox(height: 6),
-      const Text('Declining or letting it run out moves you to the back of the queue.', style: TextStyle(color: Colors.black54, fontSize: 12)),
+      Text('${left.clamp(0, total).ceil()} s to accept · declining or letting it run out moves you to the back of the queue.',
+          style: const TextStyle(color: Colors.black54, fontSize: 12)),
       const SizedBox(height: 10),
       Row(children: [
         Expanded(child: OutlinedButton(onPressed: busy ? null : () => _run(() => api.declineTrip(t.id)), child: const Text('Decline'))),
@@ -548,16 +616,112 @@ class _CaptainHomeState extends State<CaptainHome> {
     ]));
   }
 
+  String _classLabel(String? code) {
+    for (final c in cfg?.classes ?? const <VehicleClass>[]) {
+      if (c.code == code) return c.label;
+    }
+    return (code ?? '').replaceAll('_', ' ');
+  }
+
+  /// Where am I, where is the passenger, where are they going.
+  Widget _tripMap(Trip t, CaptainProfile? c, {double height = 200}) {
+    final pick = GeoPoint(t.pickupLat, t.pickupLng), drop = GeoPoint(t.dropoffLat, t.dropoffLng);
+    final mePt = c?.lat == null ? null : GeoPoint(c!.lat!, c.lng!);
+    final toPickup = t.status != TripStatus.inProgress;
+    final pts = [if (mePt != null) mePt, pick, drop];
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: SizedBox(height: height, child: OriwaMap(
+        key: ValueKey('map-${t.id}-${t.status.name}'),
+        center: mePt ?? pick, zoom: 14, controller: mapCtl,
+        pins: [
+          if (mePt != null) MapPin('me', mePt, PinKind.captain, label: 'You'),
+          MapPin('pickup', pick, PinKind.rider, label: t.pickupLabel ?? 'Passenger'),
+          MapPin('drop', drop, PinKind.dropoff, label: t.dropoffLabel ?? 'Drop-off'),
+        ],
+        route: [if (mePt != null && toPickup) mePt, pick, drop],
+        onTap: (_) => mapCtl.fit(pts),
+      )),
+    );
+  }
+
+  Widget _vehicleCard(CaptainProfile c) {
+    final st = c.classStatus;
+    final cls = c.vehicleClass == null ? null : _classLabel(c.vehicleClass);
+    return _card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        const Icon(Icons.local_taxi, color: kAccent),
+        const SizedBox(width: 8),
+        const Expanded(child: Text('My vehicle & Oriwa Special', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
+        if (c.hostGrade != null) Text('Grade ${c.hostGrade}/5', style: const TextStyle(color: kWarn, fontWeight: FontWeight.w800)),
+      ]),
+      const SizedBox(height: 6),
+      Text(c.vehicleLabel.isEmpty ? 'Add your vehicle make and model.' : '${c.vehicleLabel}${c.capacity != null ? ' · ${c.capacity}' : ''}'),
+      Text(switch (st) {
+        'approved' => '$cls — approved. You receive $cls orders${c.vehicleClass == 'premium' ? ' and normal car trips' : ''}.',
+        'pending' => '$cls — waiting for Oriwa Host to check your photos.',
+        'rejected' => '$cls — not approved. Update your vehicle photos or contact Oriwa Host.',
+        _ => 'Standard ${c.product} trips. Apply for Premium, Van or Truck orders below.',
+      }, style: TextStyle(color: st == 'approved' ? kGood : st == 'rejected' ? kBad : Colors.black54, fontWeight: FontWeight.w600)),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(onPressed: () => _applyClass(c), icon: const Icon(Icons.edit),
+          label: Text(st == 'none' ? 'Apply for Oriwa Special / Trucks' : 'Update vehicle')),
+    ]));
+  }
+
+  Future<void> _applyClass(CaptainProfile c) async {
+    final classes = (cfg?.classes ?? const <VehicleClass>[]).where((x) => x.enabled).toList();
+    String? code = c.vehicleClass;
+    final mk = TextEditingController(text: c.vehicleMake ?? ''), md = TextEditingController(text: c.vehicleModel ?? ''),
+        co = TextEditingController(text: c.vehicleColor ?? ''), yr = TextEditingController(text: c.vehicleYear?.toString() ?? ''),
+        ca = TextEditingController(text: c.capacity ?? '');
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, set) => AlertDialog(
+      title: const Text('My vehicle'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        DropdownButtonFormField<String?>(
+          value: code, decoration: const InputDecoration(labelText: 'Oriwa Special class'),
+          items: [
+            DropdownMenuItem<String?>(value: null, child: Text('None — standard ${c.product} trips')),
+            for (final x in classes) DropdownMenuItem<String?>(value: x.code, child: Text(x.label)),
+          ],
+          onChanged: (v) => set(() => code = v),
+        ),
+        TextField(controller: mk, decoration: const InputDecoration(labelText: 'Make (e.g. Toyota, Isuzu)')),
+        TextField(controller: md, decoration: const InputDecoration(labelText: 'Model (e.g. Premio, Elf)')),
+        TextField(controller: co, decoration: const InputDecoration(labelText: 'Colour')),
+        TextField(controller: yr, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Year')),
+        TextField(controller: ca, decoration: const InputDecoration(labelText: 'Seats or load capacity')),
+        const SizedBox(height: 8),
+        const Text('Riders see your outside and inside vehicle photos when choosing a special captain. Oriwa Host approves and grades you.',
+            style: TextStyle(fontSize: 12, color: Colors.black54)),
+      ])),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+      ],
+    )));
+    if (ok != true) return;
+    await _run(() => api.applyClass(code: code, make: mk.text.trim(), model: md.text.trim(),
+        color: co.text.trim().isEmpty ? null : co.text.trim(), year: int.tryParse(yr.text.trim()),
+        capacity: ca.text.trim().isEmpty ? null : ca.text.trim()),
+        code == null ? 'Vehicle saved' : 'Sent to Oriwa Host for approval');
+  }
+
   Widget _activeCard(Trip t) {
     final (title, action, next) = switch (t.status) {
       TripStatus.accepted => ('Driving to pickup', "I've arrived", TripStatus.arrived),
       TripStatus.arrived => ('At pickup — ${t.riderName}', 'Start trip', TripStatus.inProgress),
       _ => ('Trip in progress', 'Complete trip', TripStatus.completed),
     };
+    final toPickup = t.status != TripStatus.inProgress;
+    final target = toPickup ? GeoPoint(t.pickupLat, t.pickupLng) : GeoPoint(t.dropoffLat, t.dropoffLng);
     return _card(border: kBrand, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
       const SizedBox(height: 4),
       Text('${t.riderName} · ${formatUgx(t.fare)} · ${t.paymentMethod.label}', style: const TextStyle(color: Colors.black54)),
+      if (t.assignedByHost) const Text('Allocated to you by Oriwa Host', style: TextStyle(color: kBrand2, fontWeight: FontWeight.w700)),
+      if (t.vehicleClass != null) Text('${_classLabel(t.vehicleClass)}${t.parcelNote != null ? ' · ${t.parcelNote}' : ''}',
+          style: const TextStyle(fontWeight: FontWeight.w700)),
       if (t.isDelivery) Padding(padding: const EdgeInsets.only(top: 4), child: Text(
           'Parcel for ${t.recipientName ?? '—'} · ${t.recipientPhone ?? ''}${t.parcelNote != null ? ' · ${t.parcelNote}' : ''}',
           style: const TextStyle(fontWeight: FontWeight.w700))),
@@ -565,6 +729,16 @@ class _CaptainHomeState extends State<CaptainHome> {
       t.status == TripStatus.inProgress
           ? _place(Icons.place, kAccent, 'Drop-off', t.dropoffLabel ?? 'Drop-off')
           : _place(Icons.trip_origin, kBrand, 'Pickup', t.pickupLabel ?? 'Pickup'),
+      const SizedBox(height: 8),
+      _tripMap(t, me, height: 230),
+      const SizedBox(height: 8),
+      SizedBox(width: double.infinity, child: FilledButton.icon(
+        style: FilledButton.styleFrom(backgroundColor: kAccent, foregroundColor: kAccentInk, padding: const EdgeInsets.all(14)),
+        onPressed: () => navigateTo(target.lat, target.lng),
+        icon: const Icon(Icons.navigation),
+        label: Text(toPickup ? 'Navigate to passenger (Google Maps)' : 'Navigate to drop-off (Google Maps)'),
+      )),
+      TripContactBar(api: api, trip: t, myRole: 'captain'),
       if (t.paymentMethod == PaymentMethod.cash && t.status == TripStatus.inProgress) Padding(
         padding: const EdgeInsets.only(top: 6),
         child: Text(t.discount > 0
@@ -601,29 +775,55 @@ Widget _place(IconData icon, Color color, String label, String value) => Padding
 // Open requests board — pick a waiting passenger from anywhere
 // ======================================================================
 class OpenRequestsPage extends StatefulWidget {
-  const OpenRequestsPage({super.key, required this.api});
+  const OpenRequestsPage({super.key, required this.api, this.refreshSeconds = 30, this.me, this.classes = const []});
   final OriwaApi api;
+  final int refreshSeconds;
+  final CaptainProfile? me;
+  final List<VehicleClass> classes;
   @override
   State<OpenRequestsPage> createState() => _OpenRequestsPageState();
 }
 
 class _OpenRequestsPageState extends State<OpenRequestsPage> {
+  String _cls(String? code) {
+    for (final c in widget.classes) {
+      if (c.code == code) return c.label;
+    }
+    return code ?? '';
+  }
+
+  /// Every waiting passenger on one map.
+  Widget _boardMap() {
+    final me = widget.me;
+    final mePt = me?.lat == null ? null : GeoPoint(me!.lat!, me.lng!);
+    final list = trips ?? const <OpenTrip>[];
+    return ClipRRect(borderRadius: BorderRadius.circular(14), child: SizedBox(height: 220, child: OriwaMap(
+      center: mePt ?? const GeoPoint(kIshakaLat, kIshakaLng), zoom: 13, tilt3d: false,
+      pins: [
+        if (mePt != null) MapPin('me', mePt, PinKind.captain, label: 'You'),
+        for (final t in list) if (t.pickupLat != null)
+          MapPin(t.id, GeoPoint(t.pickupLat!, t.pickupLng!), PinKind.rider, label: formatUgx(t.fare)),
+      ],
+    )));
+  }
+
   List<OpenTrip>? trips;
   String? error;
   String? picking;
   Timer? _poll;
+  DateTime? updated;
 
   @override
   void initState() {
     super.initState();
     _load();
-    _poll = Timer.periodic(const Duration(seconds: 5), (_) => _load());
+    _poll = Timer.periodic(Duration(seconds: widget.refreshSeconds), (_) => _load());
   }
 
   Future<void> _load() async {
     try {
       final t = await widget.api.openTrips();
-      if (mounted) setState(() { trips = t; error = null; });
+      if (mounted) setState(() { trips = t; error = null; updated = DateTime.now(); });
     } on OriwaException catch (e) {
       if (mounted) setState(() => error = e.message);
     } catch (_) {
@@ -654,7 +854,16 @@ class _OpenRequestsPageState extends State<OpenRequestsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Open requests'), backgroundColor: kBrand, foregroundColor: Colors.white),
+        appBar: AppBar(
+          title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('All open requests'),
+            Text(updated == null ? 'Loading…'
+                : 'Updated ${updated!.hour.toString().padLeft(2, '0')}:${updated!.minute.toString().padLeft(2, '0')} · refreshes every ${widget.refreshSeconds} s',
+                style: const TextStyle(fontSize: 12, color: Colors.white70)),
+          ]),
+          backgroundColor: kBrand, foregroundColor: Colors.white,
+          actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh), tooltip: 'Refresh now')],
+        ),
         body: RefreshIndicator(
           onRefresh: _load,
           child: trips == null
@@ -671,17 +880,18 @@ class _OpenRequestsPageState extends State<OpenRequestsPage> {
                     ])
                   : ListView.separated(
                       padding: const EdgeInsets.all(14),
-                      itemCount: trips!.length,
+                      itemCount: trips!.length + 1,
                       separatorBuilder: (_, __) => const SizedBox(height: 10),
                       itemBuilder: (_, i) {
-                        final t = trips![i];
+                        if (i == 0) return _boardMap();
+                        final t = trips![i - 1];
                         return Container(
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14),
                               border: Border.all(color: const Color(0xFFE1E6DF))),
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Row(children: [
-                              Expanded(child: Text('${t.kind == 'delivery' ? 'Parcel · ' : ''}${t.awayLabel}${t.zone != null ? ' · ${t.zone}' : ''}',
+                              Expanded(child: Text('${t.kind == 'delivery' ? 'Parcel · ' : ''}${t.vehicleClass != null ? '${_cls(t.vehicleClass)} · ' : ''}${t.awayLabel}${t.zone != null ? ' · ${t.zone}' : ''}',
                                   style: const TextStyle(fontWeight: FontWeight.w800))),
                               Text(formatUgx(t.fare), style: const TextStyle(fontWeight: FontWeight.w800, color: kBrand, fontSize: 16)),
                             ]),
