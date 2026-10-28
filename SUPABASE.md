@@ -9,10 +9,10 @@ Realtime pushes live updates to the apps, and Edge Functions handle mobile money
 |---|---|
 | Project | `gwjjqlltsbmsoyxjanvb` (organization **Oriwa**, region eu-west-1) |
 | API URL | `https://gwjjqlltsbmsoyxjanvb.supabase.co` |
-| Database | 15 tables, row-level security on all of them, 35 app functions, 7 migrations |
+| Database | 19 tables, row-level security on all of them, 50 app functions, 8 migrations |
 | Storage | private bucket `captain-docs` (captain photos; 5 MB, JPEG/PNG/WebP) |
-| Realtime | `trips`, `captains`, `captain_private` |
-| Cron | `oriwa-expire-offers` every 5 s (starts due bookings, rotates 12-second offers, re-offers open requests) |
+| Realtime | `trips`, `captains`, `captain_private`, `trip_messages`, `support_messages` |
+| Cron | `oriwa-expire-offers` every 5 s (starts due bookings, rotates 30-second offers, re-offers open requests) |
 | Edge Functions | `momo-collect` (signed-in users) · `payment-webhook` (Flutterwave, hash-checked) |
 
 ```
@@ -81,7 +81,7 @@ The apps already point at this project, so nothing needs configuring: run the
 **Build Oriwa APKs** workflow (see `INSTALL-APKS.md`).
 
 ### 6. Optional: deploy database changes from GitHub
-`.github/workflows/supabase.yml` tests every change to `supabase/` (110 checks) and,
+`.github/workflows/supabase.yml` tests every change to `supabase/` (149 checks) and,
 on `main`, deploys it — once you add repository secrets `SUPABASE_ACCESS_TOKEN`
 and `SUPABASE_DB_PASSWORD` and the variable `SUPABASE_PROJECT_REF` =
 `gwjjqlltsbmsoyxjanvb`. The migration files are named to match the versions already
@@ -94,8 +94,12 @@ applied, so the first deploy only applies new changes.
 | Boda fare | base 1,500 + 600/km + 80/min, minimum 2,000 | `rates` (Host can edit) |
 | Car fare | base 3,000 + 1,200/km + 150/min, minimum 4,000 | `rates` |
 | Surge | `1 + 0.5 × max(0, open ÷ available − 1)`, capped at 2×; Host can force it | `internal.compute_surge` |
-| Matching | the online captain (right product, within 4 km) who has **waited longest**; distance only breaks ties | `internal.build_queue` |
-| Offers | one at a time, 12 seconds; a captain never holds two offers; declining or letting it expire sends them to the back of the queue | `internal.offer_next`, cron |
+| Matching | **balanced** (default): free captains within 4 km, nearest 500 m band first, then whoever waited longest in that band. Host can switch to *nearest* or *waiting* | `internal.build_queue`, `admin_set_dispatch` |
+| Offers | one at a time, **30 seconds** (Host-adjustable 10–120); a captain holds one offer and one trip at a time; declining or letting it expire sends them to the back | `internal.offer_next`, cron |
+| Contact | after acceptance rider and captain see each other's phone and can chat; chat closes when the trip ends | `trip_contact`, `send_trip_message` |
+| Host allocation | Host can allocate or re-allocate any free verified captain to a waiting or accepted passenger | `admin_assign_trip` |
+| Oriwa Special | vehicle classes (Premium, Van, Small truck, Big truck) with Host rates; captains apply, Host approves + grades 1–5; riders see the car (outside/inside photos) and may choose the captain | `vehicle_classes`, `class_captains`, `request_trip(p_vehicle_class, p_preferred_captain)` |
+| Places | named pickup/drop-off points managed by Host (Kizinda, KIU, hotels…) | `places`, `admin_save_place` |
 | Open board | requests nobody accepts stay open; any idle captain can pick them from anywhere; re-offered when a captain frees up; closed after 10 minutes | `captain_open_trips`, `claim_trip`, cron |
 | Documents | driving licence, National ID, vehicle outside + inside; required before approval | `captain_documents`, `admin_set_kyc` |
 | Cash rides | only captains with float ≥ UGX 5,000 | `settings.wallet_min_cash` |
@@ -122,7 +126,7 @@ for f in $(ls supabase/migrations/*.sql | grep -v _oriwa_cron.sql); do psql -d o
 psql -v ON_ERROR_STOP=1 -d oriwa -f supabase/tests/smoke.sql
 ```
 
-It plays out riders, captains and an admin and checks 110 rules: documents, waiting-longest matching, the open board, services, promos, bookings, deliveries, support, the cash
+It plays out riders, captains and an admin and checks 149 rules: documents, dispatch modes, 30-second offers, chat and contact, Host allocation, Oriwa Special, waiting-longest matching, the open board, services, promos, bookings, deliveries, support, the cash
 threshold, surge, settlement, offer expiry, privacy, admin-only actions and payment
 idempotency.
 

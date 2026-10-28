@@ -22,7 +22,7 @@ oriwa/
 │   ├── functions/
 │   │   ├── momo-collect/          # start MTN / Airtel payments (top-ups, fares)
 │   │   └── payment-webhook/       # Flutterwave confirmation → wallet / trip paid
-│   ├── tests/                     # local Supabase stand-in + 110-check smoke test
+│   ├── tests/                     # local Supabase stand-in + 149-check smoke test
 │   └── config.toml
 ├── oriwa-mobile/                  # Flutter apps (Android + iOS)
 │   ├── packages/oriwa_core/       # Supabase client, models, sign-in, logo, Help page, GPS
@@ -40,19 +40,25 @@ oriwa/
 └── INSTALL-APKS.md                # build and install the apps
 ```
 
+## Google Maps (3D, street labels)
+The apps use OpenStreetMap until you add a Google Maps key. To switch to Google Maps (3D buildings,
+tilt, full street names around Bushenyi): Google Cloud → enable **Maps SDK for Android** → create an API key,
+then in GitHub → Settings → Secrets and variables → Actions → **New repository secret** `MAPS_API_KEY`.
+The next APK build turns Google Maps on automatically.
+
 ## How a trip works
 
-1. A rider requests a ride. The database prices it (rates × surge), then queues the
-   eligible online captains within 4 km by **who has waited longest** — like a boda
-   stage. Cash trips skip captains whose float is under UGX 5,000.
-2. The first captain in the queue gets a 12-second offer through Realtime. Declining
-   or not answering passes it on and sends that captain to the back of the queue
-   (a cron job checks every 5 seconds). Nobody holds two offers at once.
+1. A rider requests a ride. The database prices it (rates × surge), then queues the free
+   captains within 4 km — nearest first, and among captains in the same area, whoever has
+   waited longest. Cash trips skip captains whose float is under UGX 5,000.
+2. The first captain gets a 30-second offer with an engine-start sound and vibration.
+   Declining or not answering passes it on and sends that captain to the back of the queue.
+   Nobody holds two offers or two trips at once. Oriwa Host can allocate a captain directly.
 3. If nobody takes it, the request stays on the **open board**: any idle captain can
    pick it from anywhere in the market. It's re-offered as soon as a captain frees up,
    and closes after 10 minutes.
-4. The captain accepts, arrives, starts and completes the trip. The rider follows them
-   live on the map.
+4. The captain accepts and is guided to the passenger (map + Google Maps navigation). Both
+   sides can now call and chat until the trip ends. The rider follows the captain live.
 5. On completion, 12% commission settles automatically: cash trips take it from the
    captain's float, cashless trips credit the captain the fare minus commission.
 
