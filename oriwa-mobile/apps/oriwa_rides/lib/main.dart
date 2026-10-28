@@ -1279,9 +1279,23 @@ class _BookingPageState extends State<BookingPage> {
       Text(t.isDelivery && t.status == TripStatus.inProgress ? 'Parcel on the way' : t.status.label,
           style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
       const SizedBox(height: 4),
-      Text('${formatUgx(t.payable)} · ${t.paymentMethod.label}${t.discount > 0 ? ' · promo −${formatUgx(t.discount)}' : ''}'
-          '${t.surge > 1 ? ' · surge ${t.surge}×' : ''}'
-          '${t.paymentMethod.isMobileMoney ? ' · ${t.isPaid ? 'paid' : t.paymentStatus}' : ''}',
+      if (t.status == TripStatus.completed) Container(
+        margin: const EdgeInsets.only(top: 6),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: const Color(0xFFE7F5EE), borderRadius: BorderRadius.circular(12)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Final cost ${formatUgx(t.payable)}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: kBrand)),
+          Text([
+            if (t.finalDistanceM != null) '${(t.finalDistanceM! / 1000).toStringAsFixed(1)} km to where you got off',
+            if (t.estimate != t.fare) 'estimate was ${formatUgx(t.estimate)}',
+            if (t.discount > 0) 'promo −${formatUgx(t.discount)}',
+            t.paymentMethod.label,
+            if (t.paymentMethod.isMobileMoney) t.isPaid ? 'paid' : t.paymentStatus,
+          ].join(' · '), style: const TextStyle(color: Colors.black54)),
+        ]),
+      )
+      else Text('Estimated cost ${formatUgx(t.payable)} · ${t.paymentMethod.label}${t.discount > 0 ? ' · promo −${formatUgx(t.discount)}' : ''}'
+          '${t.surge > 1 ? ' · surge ${t.surge}×' : ''} — final cost is set where you get off',
           style: TextStyle(color: Colors.grey[700], fontWeight: FontWeight.w600)),
       Padding(padding: const EdgeInsets.only(top: 6), child: Text('${t.pickupLabel ?? 'Pickup'} → ${t.dropoffLabel ?? 'Drop-off'}',
           style: const TextStyle(color: Colors.black54))),
@@ -1313,12 +1327,11 @@ class _BookingPageState extends State<BookingPage> {
       ),
       TripContactBar(api: api, trip: t, myRole: 'rider'),
       const SizedBox(height: 14),
-      if (t.paymentMethod.isMobileMoney && !t.isPaid && t.payable > 0 &&
-          (t.status == TripStatus.arrived || t.status == TripStatus.inProgress || t.status == TripStatus.completed))
+      if (t.paymentMethod.isMobileMoney && !t.isPaid && t.payable > 0 && t.status == TripStatus.completed)
         Padding(padding: const EdgeInsets.only(bottom: 10), child: SizedBox(width: double.infinity, child: FilledButton(
           style: FilledButton.styleFrom(backgroundColor: kAccent, foregroundColor: kAccentInk, padding: const EdgeInsets.all(15)),
           onPressed: () => _payMobileMoney(t),
-          child: Text('Pay ${formatUgx(t.payable)} with ${t.paymentMethod.label}'),
+          child: Text('Pay final cost ${formatUgx(t.payable)} with ${t.paymentMethod.label}'),
         ))),
       if (t.status == TripStatus.completed) ...[
         const Text('How was your captain?', style: TextStyle(fontWeight: FontWeight.w700)),

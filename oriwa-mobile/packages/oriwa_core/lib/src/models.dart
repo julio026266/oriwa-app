@@ -81,6 +81,7 @@ class Trip {
   final DateTime? scheduledFor, requestedAt, completedAt;
   final String? vehicleClass, preferredCaptainId;
   final bool assignedByHost;
+  final int? estimatedFare, finalDistanceM;
 
   const Trip({
     required this.id, required this.product, required this.status, required this.paymentMethod,
@@ -92,6 +93,7 @@ class Trip {
     this.kind = 'ride', this.discount = 0, this.promoCode, this.recipientName, this.recipientPhone, this.parcelNote,
     this.scheduledFor, this.requestedAt, this.completedAt,
     this.vehicleClass, this.preferredCaptainId, this.assignedByHost = false,
+    this.estimatedFare, this.finalDistanceM,
   });
 
   factory Trip.fromRow(Map<String, dynamic> r) => Trip(
@@ -124,7 +126,14 @@ class Trip {
         vehicleClass: r['vehicle_class'] as String?,
         preferredCaptainId: r['preferred_captain_id'] as String?,
         assignedByHost: (r['assigned_by_host'] as bool?) ?? false,
+        estimatedFare: r['estimated_fare'] == null ? null : _i(r['estimated_fare']),
+        finalDistanceM: r['final_distance_m'] == null ? null : _i(r['final_distance_m']),
       );
+
+  /// The booking-time estimate (the fare until the trip is completed).
+  int get estimate => estimatedFare ?? fare;
+  /// True once the fare was re-priced to the real drop-off point.
+  bool get hasFinalFare => status == TripStatus.completed && finalDistanceM != null;
 
   /// Chat and calling are open from acceptance until the trip ends.
   bool get contactOpen => status == TripStatus.accepted || status == TripStatus.arrived || status == TripStatus.inProgress;

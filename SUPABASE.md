@@ -9,7 +9,7 @@ Realtime pushes live updates to the apps, and Edge Functions handle mobile money
 |---|---|
 | Project | `gwjjqlltsbmsoyxjanvb` (organization **Oriwa**, region eu-west-1) |
 | API URL | `https://gwjjqlltsbmsoyxjanvb.supabase.co` |
-| Database | 21 tables, row-level security on all of them, 52 app functions, 9 migrations |
+| Database | 21 tables, row-level security on all of them, 52 app functions, 10 migrations |
 | Storage | private `captain-docs` (captain photos) · private `trip-backups` (CSV trip backups, Host only) |
 | Realtime | `trips`, `captains`, `captain_private`, `trip_messages`, `support_messages` |
 | Cron | `oriwa-expire-offers` every 5 s (starts due bookings, rotates 30-second offers, re-offers open requests) |
@@ -81,7 +81,7 @@ The apps already point at this project, so nothing needs configuring: run the
 **Build Oriwa APKs** workflow (see `INSTALL-APKS.md`).
 
 ### 6. Optional: deploy database changes from GitHub
-`.github/workflows/supabase.yml` tests every change to `supabase/` (167 checks) and,
+`.github/workflows/supabase.yml` tests every change to `supabase/` (173 checks) and,
 on `main`, deploys it — once you add repository secrets `SUPABASE_ACCESS_TOKEN`
 and `SUPABASE_DB_PASSWORD` and the variable `SUPABASE_PROJECT_REF` =
 `gwjjqlltsbmsoyxjanvb`. The migration files are named to match the versions already
@@ -104,7 +104,8 @@ applied, so the first deploy only applies new changes.
 | Documents | everyone: profile photo (Host + captain only), driving licence, National ID; car/truck drivers also vehicle outside + inside | `internal.required_documents`, `admin_set_kyc` |
 | Archive & deletion | Host clears finished trips into `trip_archive` (+ CSV in `trip-backups`); deleting a rider/captain archives their trips and logs the profile in `deleted_profiles` | `admin_archive_trips`, `admin_delete_rider`, `admin_delete_captain` |
 | Floats | boda riders need UGX 1,000, car/truck drivers UGX 5,000 to go online and take cash trips; a top-up that reaches it puts a ready captain online automatically | `min_online_*`, `cash_min_*`, `internal.auto_online` |
-| Commission | 12%, rounded to UGX 100 | `settings.commission` |
+| Estimated vs final fare | the booking price is an estimate; on completion the Captain app sends the drop-off GPS point and the final fare is priced from pickup to that point (same rates, surge and class). The rider pays the final fare (mobile money only after completion) | `advance_trip(p_lat, p_lng)`, `internal.final_fare` |
+| Commission | 12% of the final fare, rounded to UGX 100 | `settings.commission` |
 | Settlement | cash → commission off the float; cashless → float + fare − commission | `advance_trip` |
 | Going online | KYC approved + today's safety check + location | `captain_set_status` |
 | Services | Host switches boda / car on or off; riders see "Currently unavailable" | `rates.enabled`, `admin_set_service` |
@@ -127,7 +128,7 @@ for f in $(ls supabase/migrations/*.sql | grep -v _oriwa_cron.sql); do psql -d o
 psql -v ON_ERROR_STOP=1 -d oriwa -f supabase/tests/smoke.sql
 ```
 
-It plays out riders, captains and an admin and checks 167 rules: documents, dispatch modes, 30-second offers, chat and contact, Host allocation, Oriwa Special, waiting-longest matching, the open board, services, promos, bookings, deliveries, support, the cash
+It plays out riders, captains and an admin and checks 173 rules: documents, dispatch modes, 30-second offers, chat and contact, Host allocation, Oriwa Special, waiting-longest matching, the open board, services, promos, bookings, deliveries, support, the cash
 threshold, surge, settlement, offer expiry, privacy, admin-only actions and payment
 idempotency.
 

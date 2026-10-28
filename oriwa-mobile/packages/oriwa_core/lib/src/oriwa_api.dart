@@ -162,8 +162,14 @@ class OriwaApi {
 
   Future<void> acceptTrip(String tripId) => _rpc('accept_trip', {'p_trip': tripId});
   Future<void> declineTrip(String tripId) => _rpc('decline_trip', {'p_trip': tripId});
-  Future<void> advanceTrip(String tripId, TripStatus next) =>
-      _rpc('advance_trip', {'p_trip': tripId, 'p_next': next.wire});
+  /// Moves a trip on. When completing, pass the GPS point where the passenger got off:
+  /// the final fare is priced to that point.
+  Future<Trip> advanceTrip(String tripId, TripStatus next, {double? lat, double? lng}) async =>
+      Trip.fromRow(Map<String, dynamic>.from(await _rpc('advance_trip', {
+        'p_trip': tripId, 'p_next': next.wire,
+        if (lat != null && lng != null) 'p_lat': lat,
+        if (lat != null && lng != null) 'p_lng': lng,
+      }) as Map));
 
   // KYC documents: photos go to the private `captain-docs` bucket under <captainId>/.
   static const docsBucket = 'captain-docs';

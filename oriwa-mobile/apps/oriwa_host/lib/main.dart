@@ -249,6 +249,8 @@ class _HostDashboardState extends State<HostDashboard> {
                 ' · ${t['zone'] ?? ''}'),
             trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
               Text(formatUgx(t['fare'] as num), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+              if (t['estimated_fare'] != null && t['estimated_fare'] != t['fare'])
+                Text('est. ${formatUgx(t['estimated_fare'] as num)}', style: const TextStyle(fontSize: 10, color: Colors.black45)),
               Text(t['open'] == true ? 'open on board' : (t['status'] as String).replaceAll('_', ' '),
                   style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _statusColor(t['status'] as String))),
             ]),

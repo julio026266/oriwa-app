@@ -72,10 +72,10 @@ Deno.serve(async (req) => {
       return json({ error: "This trip is not a mobile-money trip" }, 400);
     }
     if (trip.payment_status === "paid") return json({ error: "This trip is already paid" }, 409);
-    if (!["arrived", "in_progress", "completed"].includes(trip.status)) {
-      return json({ error: "You can pay once your captain has arrived" }, 400);
+    if (trip.status !== "completed") {
+      return json({ error: "You pay the final fare when your trip is complete" }, 400);
     }
-    amount = trip.fare - (trip.discount ?? 0);   // promo discounts are funded by Oriwa
+    amount = trip.fare - (trip.discount ?? 0);   // final fare (priced to the real drop-off); promos are funded by Oriwa
     if (amount <= 0) return json({ error: "Nothing to pay — your promo covers this trip" }, 409);
     tripId = trip.id;
   } else {

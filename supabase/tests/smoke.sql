@@ -725,4 +725,33 @@ select t.ok((select count(*) from public.deleted_profiles) = 2, 'deleted profile
 select test_login(:'AD'); set role authenticated;
 select t.ok(jsonb_array_length(public.admin_snapshot() -> 'deleted_profiles') = 2, 'Host sees the deleted-profiles log');
 reset role;
+\echo '--- v5: estimated fare at booking, final fare from the real drop-off point'
+select test_login(:'R1'); set role authenticated;
+select (public.request_trip('boda', -0.5440, 30.1375, 'Ishaka Town', -0.5385, 30.1850, 'Bushenyi Town', 'momo')).id as f1 \gset
+reset role;
+select offer_captain_id as f1_cap, estimated_fare as f1_est, surge as f1_surge from public.trips where id = :'f1' \gset
+select user_id as f1_user from public.captains where id = :'f1_cap' \gset
+select t.ok(:f1_est = (select fare from public.trips where id = :'f1'), 'the booking price is kept as the estimate');
+select test_login(:'f1_user'); set role authenticated;
+select public.accept_trip(:'f1'); select public.advance_trip(:'f1', 'arrived'); select public.advance_trip(:'f1', 'in_progress');
+reset role;
+select test_login(:'R1'); set role authenticated;
+select t.expect_error(format('select public.advance_trip(%L, ''completed'', 0, 0)', :'f1'), 'register as an oriwa captain',
+  'riders cannot complete trips or set the drop-off');
+reset role;
+-- The passenger gets off early, at Nyakabirizi instead of Bushenyi Town.
+select test_login(:'f1_user'); set role authenticated;
+select (public.advance_trip(:'f1', 'completed', -0.5300, 30.1650)).fare as f1_final \gset
+reset role;
+select (internal.estimate(-0.5440, 30.1375, -0.5300, 30.1650)).distance_m as f1_dist \gset
+select (internal.estimate(-0.5440, 30.1375, -0.5300, 30.1650)).duration_s as f1_dur \gset
+select t.ok(:f1_final = internal.fare('boda', :f1_dist, :f1_dur, :f1_surge),
+  format('final fare is priced to the real drop-off point (UGX %s instead of the UGX %s estimate)', :f1_final, :f1_est));
+select t.ok((select final_distance_m = :f1_dist and final_dropoff_lat = -0.5300 and estimated_fare = :f1_est
+             from public.trips where id = :'f1'), 'the trip keeps both the estimate and the final drop-off');
+select t.ok((select commission from public.trips where id = :'f1') = internal.commission_on(:f1_final),
+  'commission is taken from the final fare');
+select t.ok((select amount from public.wallet_ledger where trip_id = :'f1' and kind = 'earning') = :f1_final - internal.commission_on(:f1_final),
+  'the captain is credited from the final fare');
+
 \echo 'PASS: all Oriwa Supabase database checks'

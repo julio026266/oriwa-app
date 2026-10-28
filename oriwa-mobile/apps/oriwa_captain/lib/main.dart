@@ -687,6 +687,32 @@ class _CaptainHomeState extends State<CaptainHome> {
     ]));
   }
 
+  /// Complete the trip at the passenger's real drop-off point and show the final fare.
+  Future<void> _complete(Trip t) async {
+    setState(() => busy = true);
+    try {
+      final p = await currentLatLng();
+      final done = await api.advanceTrip(t.id, TripStatus.completed, lat: p?.lat, lng: p?.lng);
+      if (!mounted) return;
+      await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.check_circle, color: kGood, size: 44),
+        title: Text('Final fare ${formatUgx(done.fare)}'),
+        content: Text([
+          if (done.finalDistanceM != null) '${(done.finalDistanceM! / 1000).toStringAsFixed(1)} km to the drop-off point.',
+          if (done.estimate != done.fare) 'Estimate at booking was ${formatUgx(done.estimate)}.',
+          done.paymentMethod == PaymentMethod.cash
+              ? 'Collect ${formatUgx(done.payable)} in cash.'
+              : 'The passenger pays ${formatUgx(done.payable)} by ${done.paymentMethod.label}.',
+        ].join('\n')),
+        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+      ));
+    } on OriwaException catch (e) {
+      _snack(e.message);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   String _classLabel(String? code) {
     for (final c in cfg?.classes ?? const <VehicleClass>[]) {
       if (c.code == code) return c.label;
@@ -789,7 +815,9 @@ class _CaptainHomeState extends State<CaptainHome> {
     return _card(border: kBrand, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
       const SizedBox(height: 4),
-      Text('${t.riderName} · ${formatUgx(t.fare)} · ${t.paymentMethod.label}', style: const TextStyle(color: Colors.black54)),
+      Text('${t.riderName} · estimated ${formatUgx(t.fare)} · ${t.paymentMethod.label}', style: const TextStyle(color: Colors.black54)),
+      if (t.status == TripStatus.inProgress) const Text('The final fare is worked out from where the passenger gets off.',
+          style: TextStyle(color: Colors.black54, fontSize: 12)),
       if (t.assignedByHost) const Text('Allocated to you by Oriwa Host', style: TextStyle(color: kBrand2, fontWeight: FontWeight.w700)),
       if (t.vehicleClass != null) Text('${_classLabel(t.vehicleClass)}${t.parcelNote != null ? ' · ${t.parcelNote}' : ''}',
           style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -813,16 +841,16 @@ class _CaptainHomeState extends State<CaptainHome> {
       if (t.paymentMethod == PaymentMethod.cash && t.status == TripStatus.inProgress) Padding(
         padding: const EdgeInsets.only(top: 6),
         child: Text(t.discount > 0
-            ? 'Collect ${formatUgx(t.payable)} in cash — the rider used promo ${t.promoCode ?? ''}. '
-              'Oriwa adds the ${formatUgx(t.discount)} discount to your float; 12% commission comes off it.'
-            : 'Collect the fare in cash. 12% commission comes off your float.',
+            ? 'Collect the final fare minus the ${formatUgx(t.discount)} promo (${t.promoCode ?? ''}) in cash. '
+              'Oriwa adds the discount to your float; 12% commission comes off it.'
+            : 'Collect the final fare in cash when you complete the trip. 12% commission comes off your float.',
             style: const TextStyle(color: Colors.black54)),
       ),
       const SizedBox(height: 12),
       SizedBox(width: double.infinity, child: FilledButton(
         style: FilledButton.styleFrom(backgroundColor: kBrand, padding: const EdgeInsets.all(16)),
-        onPressed: busy ? null : () => _run(() => api.advanceTrip(t.id, next),
-            next == TripStatus.completed ? 'Trip complete · ${formatUgx(t.fare)}' : null),
+        onPressed: busy ? null : () => next == TripStatus.completed ? _complete(t)
+            : _run(() => api.advanceTrip(t.id, next)),
         child: Text(action),
       )),
       if (t.status != TripStatus.inProgress) TextButton(

@@ -22,7 +22,7 @@ oriwa/
 │   ├── functions/
 │   │   ├── momo-collect/          # start MTN / Airtel payments (top-ups, fares)
 │   │   └── payment-webhook/       # Flutterwave confirmation → wallet / trip paid
-│   ├── tests/                     # local Supabase stand-in + 167-check smoke test
+│   ├── tests/                     # local Supabase stand-in + 173-check smoke test
 │   └── config.toml
 ├── oriwa-mobile/                  # Flutter apps (Android + iOS)
 │   ├── packages/oriwa_core/       # Supabase client, models, sign-in, logo, Help page, GPS
@@ -59,7 +59,9 @@ The next APK build turns Google Maps on automatically.
    and closes after 10 minutes.
 4. The captain accepts and is guided to the passenger (map + Google Maps navigation). Both
    sides can now call and chat until the trip ends. The rider follows the captain live.
-5. On completion, 12% commission settles automatically: cash trips take it from the
+5. On completion the captain's app records where the passenger got off; the **final fare** is priced
+   from pickup to that point (the booking price was an estimate) and that is what the rider pays.
+   12% commission settles automatically: cash trips take it from the
    captain's float, cashless trips credit the captain the fare minus commission.
 
 Trip states: `requested → dispatching → accepted → arrived → in_progress → completed`
