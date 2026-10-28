@@ -1096,7 +1096,7 @@ class _HostDashboardState extends State<HostDashboard> {
     }
   }
 
-  Future<List<FileObject>>? _backups;
+  Future<List<({String name, String? createdAt})>>? _backups;
 
   List<Widget> _backup(List<Map<String, dynamic>> archive, int count, List<Map<String, dynamic>> deleted) {
     _backups ??= api.listBackups();
@@ -1116,13 +1116,13 @@ class _HostDashboardState extends State<HostDashboard> {
           onPressed: _backupAll, icon: const Icon(Icons.save_alt),
           label: Text('Save full archive now ($count trips)')),
         const SizedBox(height: 6),
-        FutureBuilder<List<FileObject>>(
+        FutureBuilder<List<({String name, String? createdAt})>>(
           future: _backups,
           builder: (_, snap) {
             if (snap.connectionState != ConnectionState.done) {
               return const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator());
             }
-            final files = (snap.data ?? const <FileObject>[]).where((f) => f.name.endsWith('.csv')).toList();
+            final files = (snap.data ?? const <({String name, String? createdAt})>[]).where((f) => f.name.endsWith('.csv')).toList();
             if (files.isEmpty) return const Text('No backup files yet.', style: TextStyle(color: Colors.black54));
             return Column(children: [
               for (final f in files) ListTile(

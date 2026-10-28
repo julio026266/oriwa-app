@@ -373,10 +373,11 @@ class OriwaApi {
     }
     return name;
   }
-  Future<List<FileObject>> listBackups() async {
+  Future<List<({String name, String? createdAt})>> listBackups() async {
     try {
-      return await db.storage.from(backupsBucket).list(searchOptions: const SearchOptions(limit: 200,
+      final files = await db.storage.from(backupsBucket).list(searchOptions: const SearchOptions(limit: 200,
           sortBy: SortBy(column: 'created_at', order: 'desc')));
+      return [for (final f in files) (name: f.name, createdAt: f.createdAt)];
     } on StorageException catch (e) {
       throw OriwaException(e.message);
     }
