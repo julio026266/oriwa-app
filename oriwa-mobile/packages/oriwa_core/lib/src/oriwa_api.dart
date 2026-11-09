@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'models.dart';
 
@@ -131,9 +132,22 @@ class OriwaApi {
 
   Future<void> rateTrip(String tripId, int stars) => _rpc('rate_trip', {'p_trip': tripId, 'p_stars': stars});
 
-  Future<String> payFare(String tripId, String network, String phone) async =>
-      (await _invoke('momo-collect', {'purpose': 'fare', 'trip_id': tripId, 'network': network, 'phone': phone}))['message']
-          ?.toString() ?? 'Payment started';
+  Future<String> payFare(String tripId, String network, String phone) =>
+      _collect({'purpose': 'fare', 'trip_id': tripId, 'network': network, 'phone': phone}, 'Payment started');
+
+  /// Starts a mobile-money payment. In Uganda, Flutterwave may return an
+  /// authorisation page (MTN/Airtel confirmation): open it so the payer can finish.
+  Future<String> _collect(Map<String, dynamic> body, String fallback) async {
+    final r = await _invoke('momo-collect', body);
+    final link = r['redirect']?.toString();
+    if (link != null && link.startsWith('https://')) {
+      try {
+        await launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
+        return 'Finish the payment on the page that opened, then come back to Oriwa.';
+      } catch (_) {}
+    }
+    return r['message']?.toString() ?? fallback;
+  }
 
   // ---------------------------------------------------------- Oriwa Captain
   Future<CaptainProfile?> myCaptain() async {
@@ -214,9 +228,8 @@ class OriwaApi {
         'p_class': code, 'p_make': make, 'p_model': model, 'p_color': color, 'p_year': year, 'p_capacity': capacity,
       });
 
-  Future<String> topUp(int amount, String network, String phone) async =>
-      (await _invoke('momo-collect', {'purpose': 'topup', 'amount': amount, 'network': network, 'phone': phone}))['message']
-          ?.toString() ?? 'Top-up started';
+  Future<String> topUp(int amount, String network, String phone) =>
+      _collect({'purpose': 'topup', 'amount': amount, 'network': network, 'phone': phone}, 'Top-up started');
 
   // ------------------------------------------------------------------ shared
   /// The other party's name and phone (only while the trip is on).
