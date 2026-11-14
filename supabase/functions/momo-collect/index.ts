@@ -4,10 +4,14 @@
 //   POST { purpose: "fare",  trip_id, network, phone }                  ← Oriwa Rides fare payment
 //
 // Requires a signed-in user (JWT). Creates a pending row in public.payments and
-// asks Flutterwave to push a payment prompt to the phone. The payment-webhook
-// function confirms it later. Test mode: set the secret PAYMENTS_MODE=simulate
-// to confirm payments instantly without real money (never leave this on live).
+// pushes a PIN prompt to the payer's phone. Oriwa Host → Payments → Mode decides how:
+//   direct      → straight to MTN MoMo / Airtel Money (see _shared/momo.ts); momo-status confirms
+//   flutterwave → through Flutterwave; payment-webhook (and momo-status) confirm
+//   manual      → no prompt: the apps show Oriwa's number and Host confirms by hand
+// Test mode: set the secret PAYMENTS_MODE=simulate to confirm payments instantly
+// without real money (never leave this on live).
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+import { networkOf, networkReady, newReference, normalizePhone, startCollection, type Network } from "../_shared/momo.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -16,15 +20,6 @@ const cors = {
 };
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
-
-/** Accept 0772123456, 772123456, 256772123456 or +256772123456 → "256772123456". */
-function normalizePhone(input: unknown): string | null {
-  const d = String(input ?? "").replace(/\D/g, "");
-  if (/^07\d{8}$/.test(d)) return "256" + d.slice(1);
-  if (/^7\d{8}$/.test(d)) return "256" + d;
-  if (/^2567\d{8}$/.test(d)) return d;
-  return null;
-}
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -44,13 +39,17 @@ Deno.serve(async (req) => {
   let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return json({ error: "Send a JSON body" }, 400); }
 
-  const network = String(body.network ?? "").toUpperCase();
-  if (network !== "MTN" && network !== "AIRTEL") return json({ error: "Choose MTN or AIRTEL" }, 400);
   const phone = normalizePhone(body.phone);
   if (!phone) return json({ error: "Enter a Ugandan mobile number, for example 0772123456" }, 400);
+  // The network follows the phone number (077/078/076 → MTN, 070/074/075 → Airtel).
+  const detected = networkOf(phone);
+  const asked = String(body.network ?? "").toUpperCase();
+  const network = (detected ?? asked) as Network;
+  if (network !== "MTN" && network !== "AIRTEL") return json({ error: "Choose MTN or Airtel" }, 400);
 
   let amount: number;
   let captainId: string | null = null;
+  let riderId: string | null = null;
   let tripId: string | null = null;
 
   if (body.purpose === "topup") {
@@ -78,20 +77,30 @@ Deno.serve(async (req) => {
     amount = trip.fare - (trip.discount ?? 0);   // final fare (priced to the real drop-off); promos are funded by Oriwa
     if (amount <= 0) return json({ error: "Nothing to pay — your promo covers this trip" }, 409);
     tripId = trip.id;
+    riderId = rider.id;
   } else {
     return json({ error: "purpose must be topup or fare" }, 400);
   }
 
   const simulate = Deno.env.get("PAYMENTS_MODE") === "simulate";
+  const { data: settings } = await db.from("settings").select("momo_mode").eq("id", 1).maybeSingle();
+  const mode = String(settings?.momo_mode ?? "manual");
+  if (!simulate && mode === "manual") {
+    return json({ error: "Send the money to Oriwa's number and type the transaction ID" }, 409);
+  }
+  const direct = !simulate && mode === "direct";
   const flwKey = Deno.env.get("FLW_SECRET_KEY");
-  if (!simulate && !flwKey) {
+  if (direct && !networkReady(network)) {
+    return json({ error: `${network === "MTN" ? "MTN MoMo" : "Airtel Money"} payments are not switched on yet. Pay in cash or try the other network.` }, 503);
+  }
+  if (!simulate && !direct && !flwKey) {
     return json({ error: "Mobile money is not switched on yet. Oriwa Host can add float for you meanwhile." }, 503);
   }
 
-  const txRef = `oriwa-${body.purpose}-${crypto.randomUUID()}`;
+  const txRef = direct ? newReference(network) : `oriwa-${body.purpose}-${crypto.randomUUID()}`;
   const { error: insErr } = await db.from("payments").insert({
-    tx_ref: txRef, provider: simulate ? "simulate" : "flutterwave", purpose: body.purpose,
-    captain_id: captainId, trip_id: tripId, phone, network, amount,
+    tx_ref: txRef, provider: simulate ? "simulate" : direct ? network.toLowerCase() : "flutterwave", purpose: body.purpose,
+    captain_id: captainId, rider_id: riderId, trip_id: tripId, phone, network, amount,
   });
   if (insErr) return json({ error: insErr.message }, 500);
   if (tripId) await db.from("trips").update({ payment_status: "pending" }).eq("id", tripId);
@@ -100,6 +109,18 @@ Deno.serve(async (req) => {
     const { error } = await db.rpc("apply_payment", { p_tx_ref: txRef, p_success: true, p_raw: { simulated: true } });
     if (error) return json({ error: error.message }, 500);
     return json({ tx_ref: txRef, status: "successful", simulated: true, message: "Test payment confirmed." });
+  }
+
+  if (direct) {
+    try {
+      await startCollection(network, txRef, amount, phone, body.purpose === "topup" ? "Oriwa float top-up" : "Oriwa trip fare",
+        `${url}/functions/v1/momo-status?ref=${encodeURIComponent(txRef)}`);
+    } catch (e) {
+      await db.rpc("apply_payment", { p_tx_ref: txRef, p_success: false, p_raw: { error: String(e) } });
+      return json({ error: `${network === "MTN" ? "MTN" : "Airtel"} could not send the prompt. Check the number and try again.` }, 502);
+    }
+    return json({ tx_ref: txRef, status: "pending", network, poll: true,
+      message: `Check your phone: enter your ${network === "MTN" ? "MTN MoMo" : "Airtel Money"} PIN to approve UGX ${amount.toLocaleString("en-US")}.` });
   }
 
   const res = await fetch("https://api.flutterwave.com/v3/charges?type=mobile_money_uganda", {
@@ -118,7 +139,7 @@ Deno.serve(async (req) => {
   await db.from("payments").update({ raw: flw }).eq("tx_ref", txRef);
   return json({
     tx_ref: txRef, status: "pending",
-    message: "Approve the payment prompt on your phone.",
+    message: "Approve the payment prompt on your phone.", poll: true,
     redirect: flw?.meta?.authorization?.redirect ?? null,
   });
 });

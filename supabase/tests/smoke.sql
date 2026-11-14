@@ -806,6 +806,9 @@ select t.ok((select payment_status from public.trips where id = :'f1') = 'paid',
 select t.ok((select status = 'failed' and review_note = 'no such SMS' from public.payments where id = :'mp_bad'),
   'a rejected deposit is marked failed and credits nothing');
 select test_login(:'AD'); set role authenticated;
+select public.admin_set_momo('direct');
+select t.ok((public.app_config('captain') ->> 'momo_mode') = 'direct', 'Host can switch to direct MTN / Airtel prompts');
+select t.expect_error('select public.admin_set_momo(''cheque'')', 'must be manual, direct or flutterwave', 'only known payment modes');
 select public.admin_set_momo('flutterwave');
 reset role;
 select test_login(:'f1_user'); set role authenticated;

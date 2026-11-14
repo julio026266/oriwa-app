@@ -5,6 +5,9 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'models.dart';
 
+/// A started mobile-money payment: what to tell the payer, and the reference to check.
+typedef PaymentStart = ({String message, String? txRef, bool done});
+
 /// A readable error from the Oriwa backend (database rule or Edge Function).
 class OriwaException implements Exception {
   final String message;
@@ -132,21 +135,30 @@ class OriwaApi {
 
   Future<void> rateTrip(String tripId, int stars) => _rpc('rate_trip', {'p_trip': tripId, 'p_stars': stars});
 
-  Future<String> payFare(String tripId, String network, String phone) =>
+  Future<PaymentStart> payFare(String tripId, String network, String phone) =>
       _collect({'purpose': 'fare', 'trip_id': tripId, 'network': network, 'phone': phone}, 'Payment started');
 
-  /// Starts a mobile-money payment. In Uganda, Flutterwave may return an
-  /// authorisation page (MTN/Airtel confirmation): open it so the payer can finish.
-  Future<String> _collect(Map<String, dynamic> body, String fallback) async {
+  /// Starts a mobile-money payment: a PIN prompt goes to the payer's phone (MTN/Airtel
+  /// directly, or through Flutterwave). Flutterwave may instead return an authorisation
+  /// page — open it so the payer can finish.
+  Future<PaymentStart> _collect(Map<String, dynamic> body, String fallback) async {
     final r = await _invoke('momo-collect', body);
+    final ref = r['tx_ref']?.toString();
     final link = r['redirect']?.toString();
     if (link != null && link.startsWith('https://')) {
       try {
         await launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
-        return 'Finish the payment on the page that opened, then come back to Oriwa.';
+        return (message: 'Finish the payment on the page that opened, then come back to Oriwa.', txRef: ref,
+            done: false);
       } catch (_) {}
     }
-    return r['message']?.toString() ?? fallback;
+    return (message: r['message']?.toString() ?? fallback, txRef: ref, done: r['status'] == 'successful');
+  }
+
+  /// Asks Oriwa whether a mobile-money payment went through (it checks with MTN/Airtel).
+  Future<({String status, String message})> paymentStatus(String txRef) async {
+    final r = await _invoke('momo-status', {'tx_ref': txRef});
+    return (status: r['status']?.toString() ?? 'pending', message: r['message']?.toString() ?? '');
   }
 
   // ---------------------------------------------------------- Oriwa Captain
@@ -236,7 +248,7 @@ class OriwaApi {
         'p_amount': amount, 'p_trip': tripId,
       });
 
-  Future<String> topUp(int amount, String network, String phone) =>
+  Future<PaymentStart> topUp(int amount, String network, String phone) =>
       _collect({'purpose': 'topup', 'amount': amount, 'network': network, 'phone': phone}, 'Top-up started');
 
   // ------------------------------------------------------------------ shared

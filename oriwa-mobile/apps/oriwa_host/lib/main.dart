@@ -836,14 +836,18 @@ class _HostDashboardState extends State<HostDashboard> {
   List<Widget> _payments(List<Map<String, dynamic>> rows, Map<String, dynamic> o) {
     final pending = rows.where((r) => r['status'] == 'pending').toList();
     final done = rows.where((r) => r['status'] != 'pending').toList();
-    final manual = (o['momo_mode'] ?? 'manual') == 'manual';
+    final mode = (o['momo_mode'] as String?) ?? 'manual';
     return [
       _card(ListTile(
         leading: const Icon(Icons.phone_android, color: kBrand),
         title: const Text("Oriwa's mobile money numbers", style: TextStyle(fontWeight: FontWeight.w800)),
         subtitle: Text('MTN: ${o['mtn_number'] ?? 'not set'}\nAirtel: ${o['airtel_number'] ?? 'not set'}'
             '${o['momo_name'] != null ? '\nName: ${o['momo_name']}' : ''}\n'
-            '${manual ? 'Captains and passengers send money here and type the SMS transaction ID.' : 'Mode: Flutterwave phone prompts (numbers not shown in the apps).'}'),
+            '${switch (mode) {
+              'direct' => 'Mode: direct — MTN and Airtel send a PIN prompt to the payer\'s phone (needs MTN/Airtel API keys in Supabase).',
+              'flutterwave' => 'Mode: Flutterwave — PIN prompts through Flutterwave.',
+              _ => 'Mode: manual — captains and passengers send money here and type the SMS transaction ID.',
+            }}'),
         isThreeLine: true,
         trailing: const Icon(Icons.edit),
         onTap: () async {
@@ -851,8 +855,8 @@ class _HostDashboardState extends State<HostDashboard> {
             'MTN number': (o['mtn_number'] as String?) ?? '',
             'Airtel number': (o['airtel_number'] as String?) ?? '',
             'Registered name (as shown when sending)': (o['momo_name'] as String?) ?? '',
-            'Mode': manual ? 'manual' : 'flutterwave',
-          }, choices: {'Mode': ['manual', 'flutterwave']});
+            'Mode': mode,
+          }, choices: {'Mode': ['manual', 'direct', 'flutterwave']});
           if (v == null) return;
           await _do(() => api.adminSetMomo(mode: v['Mode'], mtn: v['MTN number'] ?? '', airtel: v['Airtel number'] ?? '',
               name: v['Registered name (as shown when sending)'] ?? ''), 'Mobile money numbers saved');
@@ -883,7 +887,7 @@ class _HostDashboardState extends State<HostDashboard> {
         Text(formatUgx((p['amount'] as num?) ?? 0), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
       ]),
       const SizedBox(height: 4),
-      SelectableText('${p['network'] == 'AIRTEL' ? 'Airtel' : 'MTN'} · transaction ID ${p['txn_id']}',
+      SelectableText('${p['network'] == 'AIRTEL' ? 'Airtel' : 'MTN'} · ${p['txn_id'] != null ? 'transaction ID ${p['txn_id']}' : 'automatic PIN prompt'}',
           style: const TextStyle(fontWeight: FontWeight.w700)),
       Text('Sent from ${p['phone']}'
           '${isTop && p['captain_phone'] != null ? ' · captain ${p['captain_phone']}' : ''}'
@@ -895,7 +899,9 @@ class _HostDashboardState extends State<HostDashboard> {
       Text('${_ago(p['created_at'])}${p['review_note'] != null ? ' · ${p['review_note']}' : ''}',
           style: const TextStyle(color: Colors.black45, fontSize: 12)),
       const SizedBox(height: 8),
-      if (status == 'pending') Row(children: [
+      if (status == 'pending' && (p['provider'] ?? 'manual') != 'manual')
+        const Text('Waiting for the payer to enter their PIN — confirms automatically', style: TextStyle(color: kWarn, fontWeight: FontWeight.w700))
+      else if (status == 'pending') Row(children: [
         Expanded(child: OutlinedButton(
           style: OutlinedButton.styleFrom(foregroundColor: kBad),
           onPressed: () async {

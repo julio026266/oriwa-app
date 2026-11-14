@@ -362,9 +362,15 @@ class _CaptainHomeState extends State<CaptainHome> {
           'Top-up sent to Oriwa for checking. Your float goes up as soon as it is confirmed.');
       return;
     }
-    final r = await _askTopUp(context, priv?.phone);
-    if (r == null) return;
-    await _run(() async => _snack(await api.topUp(r.amount, r.network, r.phone)));
+    final want = me == null ? 5000 : c.minOnline(me!.product);
+    final r = await askPromptPayment(context, title: 'Top up your float',
+        suggestedAmount: want < 5000 ? 5000 : want, phone: priv?.phone);
+    if (r == null || !mounted) return;
+    PaymentStart? started;
+    await _run(() async => started = await api.topUp(r.amount, r.network, r.phone));
+    if (started == null || !mounted) return;
+    final result = await waitForPayment(context, api, started!);
+    if (result == 'successful') _snack('Float topped up with ${formatUgx(r.amount)}');
   }
 
   Future<void> _addPhoto(DocType type) async {
@@ -1025,34 +1031,4 @@ class _OpenRequestsPageState extends State<OpenRequestsPage> {
                     ),
         ),
       );
-}
-
-Future<({int amount, String network, String phone})?> _askTopUp(BuildContext context, String? phone) {
-  final amount = TextEditingController(text: '5000');
-  final ph = TextEditingController(text: phone ?? '');
-  var network = 'MTN';
-  return showDialog<({int amount, String network, String phone})>(context: context, builder: (ctx) => StatefulBuilder(
-    builder: (ctx, set) => AlertDialog(
-      title: const Text('Top up your float'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        TextField(controller: amount, keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'Amount (UGX)')),
-        TextField(controller: ph, keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(labelText: 'Mobile money number', hintText: '0772 123456')),
-        const SizedBox(height: 10),
-        SegmentedButton<String>(
-          segments: const [ButtonSegment(value: 'MTN', label: Text('MTN MoMo')), ButtonSegment(value: 'AIRTEL', label: Text('Airtel'))],
-          selected: {network}, onSelectionChanged: (s) => set(() => network = s.first),
-        ),
-      ]),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-        FilledButton(onPressed: () {
-          final a = int.tryParse(amount.text.replaceAll(',', '').trim());
-          if (a == null) return;
-          Navigator.pop(ctx, (amount: a, network: network, phone: ph.text.trim()));
-        }, child: const Text('Send prompt')),
-      ],
-    ),
-  ));
 }

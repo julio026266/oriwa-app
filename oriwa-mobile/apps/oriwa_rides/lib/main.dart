@@ -957,10 +957,14 @@ class _BookingPageState extends State<BookingPage> {
       }
       return;
     }
-    final phone = await _askPhone(context, 'Pay ${formatUgx(t.payable)} with ${t.paymentMethod.label}');
-    if (phone == null || phone.isEmpty) return;
+    final r = await askPromptPayment(context, title: 'Pay ${formatUgx(t.payable)}', fixedAmount: t.payable,
+        network: t.paymentMethod.network);
+    if (r == null || !mounted) return;
     try {
-      _snack(await api.payFare(t.id, t.paymentMethod.network, phone));
+      final started = await api.payFare(t.id, r.network, r.phone);
+      if (!mounted) return;
+      final result = await waitForPayment(context, api, started);
+      if (result == 'successful') _snack('Paid ${formatUgx(t.payable)}. Thank you!');
     } on OriwaException catch (e) {
       _snack(e.message);
     }
@@ -1342,7 +1346,8 @@ class _BookingPageState extends State<BookingPage> {
       ),
       TripContactBar(api: api, trip: t, myRole: 'rider'),
       const SizedBox(height: 14),
-      if (t.paymentMethod.isMobileMoney && !t.isPaid && t.paymentStatus == 'pending' && t.status == TripStatus.completed)
+      if (t.paymentMethod.isMobileMoney && !t.isPaid && t.paymentStatus == 'pending' && t.status == TripStatus.completed
+          && widget.config.manualMomo)
         const Padding(padding: EdgeInsets.only(bottom: 10), child: Row(children: [
           Icon(Icons.hourglass_top, color: kWarn), SizedBox(width: 8),
           Expanded(child: Text('Payment received — Oriwa is checking it. This usually takes a few minutes.',
@@ -1380,15 +1385,3 @@ class _BookingPageState extends State<BookingPage> {
 }
 
 /// Ask for the mobile-money number to charge.
-Future<String?> _askPhone(BuildContext context, String title) {
-  final c = TextEditingController();
-  return showDialog<String>(context: context, builder: (ctx) => AlertDialog(
-    title: Text(title),
-    content: TextField(controller: c, keyboardType: TextInputType.phone, autofocus: true,
-        decoration: const InputDecoration(labelText: 'Mobile money number', hintText: '0772 123456')),
-    actions: [
-      TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-      FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('Send prompt')),
-    ],
-  ));
-}
