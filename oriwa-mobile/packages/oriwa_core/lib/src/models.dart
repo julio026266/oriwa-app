@@ -268,11 +268,15 @@ class AppConfig {
   final List<SavedPlace> places;
   final List<VehicleClass> classes;
   final int offerSeconds, boardRefreshS, minOnlineBoda, minOnlineCar;
+  /// 'manual' = pay to Oriwa's own MTN/Airtel numbers and type the SMS transaction ID; 'flutterwave' = phone prompt.
+  final String momoMode;
+  final String? mtnNumber, airtelNumber, momoName;
 
   const AppConfig({required this.market, required this.deliveriesEnabled, required this.schedulingEnabled,
       required this.deliveryFee, this.supportPhone, required this.services, required this.announcements,
       this.places = const [], this.classes = const [], this.offerSeconds = 30, this.boardRefreshS = 30,
-      this.minOnlineBoda = 1000, this.minOnlineCar = 5000});
+      this.minOnlineBoda = 1000, this.minOnlineCar = 5000,
+      this.momoMode = 'manual', this.mtnNumber, this.airtelNumber, this.momoName});
 
   factory AppConfig.fromJson(Map<String, dynamic> j) => AppConfig(
         market: (j['market'] as String?) ?? 'Bushenyi–Ishaka',
@@ -295,7 +299,15 @@ class AppConfig {
         boardRefreshS: _i(j['board_refresh_s'], 30),
         minOnlineBoda: _i(j['min_online_boda'], 1000),
         minOnlineCar: _i(j['min_online_car'], 5000),
+        momoMode: (j['momo_mode'] as String?) ?? 'manual',
+        mtnNumber: j['mtn_number'] as String?,
+        airtelNumber: j['airtel_number'] as String?,
+        momoName: j['momo_name'] as String?,
       );
+
+  bool get manualMomo => momoMode == 'manual';
+  /// Oriwa's number for a network ('MTN' or 'AIRTEL'), or null if Host hasn't added it.
+  String? momoNumber(String network) => network == 'AIRTEL' ? airtelNumber : mtnNumber;
 
   /// Float a captain needs to be online (boda riders 1,000, car drivers 5,000 by default).
   int minOnline(String product) => product == 'boda' ? minOnlineBoda : minOnlineCar;

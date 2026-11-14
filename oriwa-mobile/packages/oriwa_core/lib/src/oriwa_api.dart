@@ -228,6 +228,14 @@ class OriwaApi {
         'p_class': code, 'p_make': make, 'p_model': model, 'p_color': color, 'p_year': year, 'p_capacity': capacity,
       });
 
+  /// Manual mobile money: the user already sent the money to Oriwa's number; Host confirms it.
+  Future<void> submitManualPayment({required String purpose, required String network, required String phone,
+          required String txnId, int? amount, String? tripId}) =>
+      _rpc('submit_manual_payment', {
+        'p_purpose': purpose, 'p_network': network, 'p_phone': phone, 'p_txn_id': txnId,
+        'p_amount': amount, 'p_trip': tripId,
+      });
+
   Future<String> topUp(int amount, String network, String phone) =>
       _collect({'purpose': 'topup', 'amount': amount, 'network': network, 'phone': phone}, 'Top-up started');
 
@@ -368,6 +376,10 @@ class OriwaApi {
     }
     await _rpc('admin_delete_captain', {'p_captain': captainId, 'p_reason': reason});
   }
+  Future<void> adminReviewPayment(String paymentId, bool ok, [String? note]) =>
+      _rpc('admin_review_payment', {'p_payment': paymentId, 'p_ok': ok, 'p_note': note});
+  Future<void> adminSetMomo({String? mode, String? mtn, String? airtel, String? name}) =>
+      _rpc('admin_set_momo', {'p_mode': mode, 'p_mtn': mtn, 'p_airtel': airtel, 'p_name': name});
   Future<void> adminSetFloats({int? minOnlineBoda, int? minOnlineCar, int? cashMinBoda, int? cashMinCar}) =>
       _rpc('admin_set_floats', {
         'p_min_online_boda': minOnlineBoda, 'p_min_online_car': minOnlineCar,

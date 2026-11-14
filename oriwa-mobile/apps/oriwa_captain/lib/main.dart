@@ -349,6 +349,19 @@ class _CaptainHomeState extends State<CaptainHome> {
       }, "You're online");
 
   Future<void> _topUp() async {
+    AppConfig? c = cfg;
+    try { c = await api.appConfig('captain'); if (mounted) setState(() => cfg = c); } catch (_) {}
+    if (!mounted) return;
+    if (c == null || c.manualMomo) {
+      final need = me == null ? 5000 : (c?.minOnline(me!.product) ?? 5000);
+      final r = await askManualPayment(context, c ?? const AppConfig(market: '', deliveriesEnabled: false,
+              schedulingEnabled: false, deliveryFee: 0, services: [], announcements: []),
+          title: 'Top up your float', suggestedAmount: need < 5000 ? 5000 : need, phone: priv?.phone);
+      if (r == null) return;
+      await _run(() => api.submitManualPayment(purpose: 'topup', network: r.network, phone: r.phone, txnId: r.txnId, amount: r.amount),
+          'Top-up sent to Oriwa for checking. Your float goes up as soon as it is confirmed.');
+      return;
+    }
     final r = await _askTopUp(context, priv?.phone);
     if (r == null) return;
     await _run(() async => _snack(await api.topUp(r.amount, r.network, r.phone)));

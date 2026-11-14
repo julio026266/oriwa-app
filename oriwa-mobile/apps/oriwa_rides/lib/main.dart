@@ -942,6 +942,21 @@ class _BookingPageState extends State<BookingPage> {
   }
 
   Future<void> _payMobileMoney(Trip t) async {
+    var cfg = widget.config;
+    try { cfg = await api.appConfig('rides'); } catch (_) {}
+    if (!mounted) return;
+    if (cfg.manualMomo) {
+      final r = await askManualPayment(context, cfg, title: 'Pay ${formatUgx(t.payable)}',
+          fixedAmount: t.payable, network: t.paymentMethod.network);
+      if (r == null) return;
+      try {
+        await api.submitManualPayment(purpose: 'fare', network: r.network, phone: r.phone, txnId: r.txnId, tripId: t.id);
+        _snack('Payment sent to Oriwa for checking. Thank you!');
+      } on OriwaException catch (e) {
+        _snack(e.message);
+      }
+      return;
+    }
     final phone = await _askPhone(context, 'Pay ${formatUgx(t.payable)} with ${t.paymentMethod.label}');
     if (phone == null || phone.isEmpty) return;
     try {
@@ -1327,7 +1342,13 @@ class _BookingPageState extends State<BookingPage> {
       ),
       TripContactBar(api: api, trip: t, myRole: 'rider'),
       const SizedBox(height: 14),
-      if (t.paymentMethod.isMobileMoney && !t.isPaid && t.payable > 0 && t.status == TripStatus.completed)
+      if (t.paymentMethod.isMobileMoney && !t.isPaid && t.paymentStatus == 'pending' && t.status == TripStatus.completed)
+        const Padding(padding: EdgeInsets.only(bottom: 10), child: Row(children: [
+          Icon(Icons.hourglass_top, color: kWarn), SizedBox(width: 8),
+          Expanded(child: Text('Payment received — Oriwa is checking it. This usually takes a few minutes.',
+              style: TextStyle(color: kWarn, fontWeight: FontWeight.w700))),
+        ]))
+      else if (t.paymentMethod.isMobileMoney && !t.isPaid && t.payable > 0 && t.status == TripStatus.completed)
         Padding(padding: const EdgeInsets.only(bottom: 10), child: SizedBox(width: double.infinity, child: FilledButton(
           style: FilledButton.styleFrom(backgroundColor: kAccent, foregroundColor: kAccentInk, padding: const EdgeInsets.all(15)),
           onPressed: () => _payMobileMoney(t),

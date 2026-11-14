@@ -113,15 +113,16 @@ class _HostDashboardState extends State<HostDashboard> {
     ));
   }
 
-  static const _tabs = ['Live', 'Trips', 'Captains', 'Special', 'Riders', 'Places', 'Services', 'Promos', 'Banners', 'Support', 'Rates', 'Backup'];
+  static const _tabs = ['Live', 'Payments', 'Trips', 'Captains', 'Special', 'Riders', 'Places', 'Services', 'Promos', 'Banners', 'Support', 'Rates', 'Backup'];
 
   String _tabLabel(int i, Map<String, dynamic> st) {
-    final n = switch (i) {
-      0 => (st['live_trips'] as num?) ?? 0,
-      1 => (st['scheduled'] as num?) ?? 0,
-      2 => (st['pending_kyc'] as num?) ?? 0,
-      3 => (st['pending_class'] as num?) ?? 0,
-      9 => (st['open_tickets'] as num?) ?? 0,
+    final n = switch (_tabs[i]) {
+      'Live' => (st['live_trips'] as num?) ?? 0,
+      'Payments' => (st['pending_payments'] as num?) ?? 0,
+      'Trips' => (st['scheduled'] as num?) ?? 0,
+      'Captains' => (st['pending_kyc'] as num?) ?? 0,
+      'Special' => (st['pending_class'] as num?) ?? 0,
+      'Support' => (st['open_tickets'] as num?) ?? 0,
       _ => 0,
     };
     return n > 0 ? '${_tabs[i]} ($n)' : _tabs[i];
@@ -130,20 +131,21 @@ class _HostDashboardState extends State<HostDashboard> {
   List<Map<String, dynamic>> _rows(dynamic v) =>
       [for (final e in (v as List?) ?? const []) Map<String, dynamic>.from(e as Map)];
 
-  List<Widget> _tab(Map<String, dynamic> s) => switch (tab) {
-        0 => _live(_rows(s['links']), _rows(s['captains'])),
-        1 => [..._scheduled(_rows(s['scheduled'])), ..._trips(_rows(s['trips']))],
-        2 => _captains(_rows(s['captains'])),
-        3 => _special(_rows(s['classes']), _rows(s['captains'])),
-        4 => _riders(_rows(s['riders'])),
-        5 => _places(_rows(s['places'])),
-        6 => [_dispatchCard(Map<String, dynamic>.from((s['options'] as Map?) ?? const {})),
+  List<Widget> _tab(Map<String, dynamic> s) => switch (_tabs[tab]) {
+        'Live' => _live(_rows(s['links']), _rows(s['captains'])),
+        'Payments' => _payments(_rows(s['deposits']), Map<String, dynamic>.from((s['options'] as Map?) ?? const {})),
+        'Trips' => [..._scheduled(_rows(s['scheduled'])), ..._trips(_rows(s['trips']))],
+        'Captains' => _captains(_rows(s['captains'])),
+        'Special' => _special(_rows(s['classes']), _rows(s['captains'])),
+        'Riders' => _riders(_rows(s['riders'])),
+        'Places' => _places(_rows(s['places'])),
+        'Services' => [_dispatchCard(Map<String, dynamic>.from((s['options'] as Map?) ?? const {})),
               _floatsCard(Map<String, dynamic>.from((s['options'] as Map?) ?? const {})),
               ..._services(_rows(s['rates']), Map<String, dynamic>.from((s['options'] as Map?) ?? const {}))],
-        7 => _promos(_rows(s['promos'])),
-        8 => _banners(_rows(s['announcements'])),
-        9 => _tickets(_rows(s['tickets'])),
-        10 => _rates(_rows(s['rates'])),
+        'Promos' => _promos(_rows(s['promos'])),
+        'Banners' => _banners(_rows(s['announcements'])),
+        'Support' => _tickets(_rows(s['tickets'])),
+        'Rates' => _rates(_rows(s['rates'])),
         _ => _backup(_rows(s['archive']), (s['archive_count'] as num?)?.toInt() ?? 0, _rows(s['deleted_profiles'])),
       };
 
@@ -828,6 +830,98 @@ class _HostDashboardState extends State<HostDashboard> {
     ));
     if (pick == null) return;
     await _do(() => api.adminAssignTrip(l['trip_id'] as String, pick['id'] as String), '${pick['name']} allocated to ${l['rider_name']}');
+  }
+
+  // ------------------------------------------------------------ manual mobile money
+  List<Widget> _payments(List<Map<String, dynamic>> rows, Map<String, dynamic> o) {
+    final pending = rows.where((r) => r['status'] == 'pending').toList();
+    final done = rows.where((r) => r['status'] != 'pending').toList();
+    final manual = (o['momo_mode'] ?? 'manual') == 'manual';
+    return [
+      _card(ListTile(
+        leading: const Icon(Icons.phone_android, color: kBrand),
+        title: const Text("Oriwa's mobile money numbers", style: TextStyle(fontWeight: FontWeight.w800)),
+        subtitle: Text('MTN: ${o['mtn_number'] ?? 'not set'}\nAirtel: ${o['airtel_number'] ?? 'not set'}'
+            '${o['momo_name'] != null ? '\nName: ${o['momo_name']}' : ''}\n'
+            '${manual ? 'Captains and passengers send money here and type the SMS transaction ID.' : 'Mode: Flutterwave phone prompts (numbers not shown in the apps).'}'),
+        isThreeLine: true,
+        trailing: const Icon(Icons.edit),
+        onTap: () async {
+          final v = await _form("Oriwa's mobile money", {
+            'MTN number': (o['mtn_number'] as String?) ?? '',
+            'Airtel number': (o['airtel_number'] as String?) ?? '',
+            'Registered name (as shown when sending)': (o['momo_name'] as String?) ?? '',
+            'Mode': manual ? 'manual' : 'flutterwave',
+          }, choices: {'Mode': ['manual', 'flutterwave']});
+          if (v == null) return;
+          await _do(() => api.adminSetMomo(mode: v['Mode'], mtn: v['MTN number'] ?? '', airtel: v['Airtel number'] ?? '',
+              name: v['Registered name (as shown when sending)'] ?? ''), 'Mobile money numbers saved');
+        },
+      )),
+      _hint('Before confirming, find the SMS on the Oriwa phone with the same transaction ID and amount. '
+          'Confirming a top-up adds it to the captain\'s float straight away.'),
+      Padding(padding: const EdgeInsets.fromLTRB(4, 8, 4, 6),
+          child: Text('Waiting for you (${pending.length})', style: const TextStyle(fontWeight: FontWeight.w800))),
+      if (pending.isEmpty) _hint('No payments waiting.'),
+      for (final p in pending) _depositCard(p),
+      if (done.isNotEmpty) const Padding(padding: EdgeInsets.fromLTRB(4, 14, 4, 6),
+          child: Text('Last 14 days', style: TextStyle(fontWeight: FontWeight.w800))),
+      for (final p in done) _depositCard(p),
+    ];
+  }
+
+  Widget _depositCard(Map<String, dynamic> p) {
+    final isTop = p['purpose'] == 'topup';
+    final status = p['status'] as String;
+    final who = isTop ? '${p['captain_name'] ?? 'Captain'} · float top-up' : '${p['rider_name'] ?? 'Passenger'} · trip fare';
+    final color = switch (status) { 'successful' => kGood, 'failed' => kBad, _ => kWarn };
+    return _card(Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Icon(isTop ? (p['captain_product'] == 'car' ? Icons.directions_car : Icons.two_wheeler) : Icons.person, color: kBrand),
+        const SizedBox(width: 8),
+        Expanded(child: Text(who, style: const TextStyle(fontWeight: FontWeight.w800))),
+        Text(formatUgx((p['amount'] as num?) ?? 0), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+      ]),
+      const SizedBox(height: 4),
+      SelectableText('${p['network'] == 'AIRTEL' ? 'Airtel' : 'MTN'} · transaction ID ${p['txn_id']}',
+          style: const TextStyle(fontWeight: FontWeight.w700)),
+      Text('Sent from ${p['phone']}'
+          '${isTop && p['captain_phone'] != null ? ' · captain ${p['captain_phone']}' : ''}'
+          '${!isTop && p['rider_phone'] != null ? ' · passenger ${p['rider_phone']}' : ''}',
+          style: const TextStyle(color: Colors.black54)),
+      if (!isTop && p['pickup_label'] != null) Text('${p['pickup_label']} → ${p['dropoff_label']}'
+          '${p['trip_captain_name'] != null ? ' · captain ${p['trip_captain_name']}' : ''}', style: const TextStyle(color: Colors.black54)),
+      if (isTop && p['wallet_balance'] != null) Text('Float now ${formatUgx(p['wallet_balance'] as num)}', style: const TextStyle(color: Colors.black54)),
+      Text('${_ago(p['created_at'])}${p['review_note'] != null ? ' · ${p['review_note']}' : ''}',
+          style: const TextStyle(color: Colors.black45, fontSize: 12)),
+      const SizedBox(height: 8),
+      if (status == 'pending') Row(children: [
+        Expanded(child: OutlinedButton(
+          style: OutlinedButton.styleFrom(foregroundColor: kBad),
+          onPressed: () async {
+            final v = await _form('Reject this payment?', {'Reason (the sender sees nothing else)': 'No matching SMS'});
+            if (v == null) return;
+            await _do(() => api.adminReviewPayment(p['id'] as String, false, v.values.first), 'Payment rejected');
+          },
+          child: const Text('Reject'))),
+        const SizedBox(width: 10),
+        Expanded(flex: 2, child: FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: kGood),
+          onPressed: () => _do(() => api.adminReviewPayment(p['id'] as String, true), 
+              isTop ? '${formatUgx((p['amount'] as num?) ?? 0)} added to ${p['captain_name']}' : 'Fare marked paid'),
+          child: const Text('Confirm — money received'))),
+      ]) else Text(status == 'successful' ? 'Confirmed' : 'Rejected', style: TextStyle(color: color, fontWeight: FontWeight.w800)),
+    ])));
+  }
+
+  String _ago(dynamic iso) {
+    final d = DateTime.tryParse('${iso ?? ''}');
+    if (d == null) return '';
+    final m = DateTime.now().difference(d.toLocal()).inMinutes;
+    if (m < 1) return 'just now';
+    if (m < 60) return '$m min ago';
+    if (m < 60 * 24) return '${m ~/ 60} h ago';
+    return '${m ~/ (60 * 24)} days ago';
   }
 
   // ------------------------------------------------------------ dispatch settings

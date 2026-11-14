@@ -754,4 +754,63 @@ select t.ok((select commission from public.trips where id = :'f1') = internal.co
 select t.ok((select amount from public.wallet_ledger where trip_id = :'f1' and kind = 'earning') = :f1_final - internal.commission_on(:f1_final),
   'the captain is credited from the final fare');
 
+\echo '--- v6: manual mobile money (send to Oriwa's own numbers, Host confirms)'
+select test_login(:'R1'); set role authenticated;
+select t.expect_error(format('select public.submit_manual_payment(''fare'', ''MTN'', ''0772000111'', ''MP241114.1200.A1'', null, %L)', :'f1'),
+  'has not added its mtn number', 'manual payments need Oriwa''s number first');
+select t.expect_error('select public.admin_set_momo(null, ''0772000000'')', 'admins only', 'riders cannot change Oriwa''s numbers');
+reset role;
+select test_login(:'AD'); set role authenticated;
+select public.admin_set_momo('manual', '0772 000 000', '', 'ORIWA RIDES');
+reset role;
+select test_login(:'R1'); set role authenticated;
+select t.ok((public.app_config('rides') ->> 'mtn_number') = '0772 000 000' and (public.app_config('rides') ->> 'airtel_number') is null,
+  'the apps receive Oriwa''s MTN number');
+select t.expect_error(format('select public.submit_manual_payment(''fare'', ''AIRTEL'', ''0752000111'', ''AB12345678'', null, %L)', :'f1'),
+  'airtel number yet', 'Airtel is refused while Oriwa has no Airtel number');
+select t.expect_error(format('select public.submit_manual_payment(''fare'', ''MTN'', ''0772000111'', ''12'', null, %L)', :'f1'),
+  'transaction id', 'a transaction ID is required');
+select (public.submit_manual_payment('fare', 'MTN', '0772 000 111', 'mp241114.1200.a1', 999, :'f1')).id as mp_fare \gset
+select t.ok((select status = 'pending' and amount = :f1_final and txn_id = 'MP241114.1200.A1' from public.payments where id = :'mp_fare'),
+  'the passenger''s fare deposit waits for Oriwa, at the final fare (not the amount typed)');
+select t.ok((select payment_status from public.trips where id = :'f1') = 'pending', 'the trip shows the payment as pending');
+select t.ok((select count(*) from public.payments where id = :'mp_fare') = 1, 'passengers can see their own deposits');
+select t.expect_error(format('select public.submit_manual_payment(''fare'', ''MTN'', ''0772000111'', ''ZZ99999999'', null, %L)', :'f1'),
+  'waiting for oriwa', 'a fare cannot be submitted twice while waiting');
+reset role;
+select test_login(:'f1_user'); set role authenticated;
+select t.expect_error('select public.submit_manual_payment(''topup'', ''MTN'', ''0772000222'', ''MP241114.1200.A1'', 5000)',
+  'already been used', 'a transaction ID cannot be claimed twice');
+select t.expect_error('select public.submit_manual_payment(''topup'', ''MTN'', ''0772000222'', ''TX55667788'', 500)',
+  'between ugx 1,000', 'top-ups have a minimum');
+select (public.submit_manual_payment('topup', 'MTN', '0772000222', 'TX55667788', 5000)).id as mp_top \gset
+select (public.submit_manual_payment('topup', 'MTN', '0772000222', 'TX00000001', 2000)).id as mp_bad \gset
+select t.expect_error(format('select public.admin_review_payment(%L, true)', :'mp_top'), 'admins only', 'captains cannot confirm their own top-ups');
+reset role;
+select wallet as w_before from public.captain_private where captain_id = :'f1_cap' \gset
+select t.ok((select wallet from public.captain_private where captain_id = :'f1_cap') = :w_before, 'the float is not credited before Oriwa confirms');
+select test_login(:'AD'); set role authenticated;
+select t.ok((public.admin_snapshot() -> 'stats' ->> 'pending_payments')::int = 3, 'Host sees 3 deposits waiting');
+select t.ok(jsonb_array_length(public.admin_snapshot() -> 'deposits') = 3, 'Host lists the deposits with who sent them');
+select public.admin_review_payment(:'mp_top', true, 'seen on Oriwa phone');
+select public.admin_review_payment(:'mp_fare', true);
+select public.admin_review_payment(:'mp_bad', false, 'no such SMS');
+select t.expect_error(format('select public.admin_review_payment(%L, false)', :'mp_top'), 'already confirmed', 'a deposit is confirmed only once');
+select t.ok((public.admin_snapshot() -> 'stats' ->> 'pending_payments')::int = 0, 'nothing left waiting');
+reset role;
+select t.ok((select wallet from public.captain_private where captain_id = :'f1_cap') = :w_before + 5000,
+  'a confirmed top-up credits the captain''s float');
+select t.ok((select count(*) from public.wallet_ledger where payment_id = :'mp_top' and kind = 'topup' and amount = 5000) = 1,
+  'the top-up is in the wallet history');
+select t.ok((select payment_status from public.trips where id = :'f1') = 'paid', 'a confirmed fare marks the trip paid');
+select t.ok((select status = 'failed' and review_note = 'no such SMS' from public.payments where id = :'mp_bad'),
+  'a rejected deposit is marked failed and credits nothing');
+select test_login(:'AD'); set role authenticated;
+select public.admin_set_momo('flutterwave');
+reset role;
+select test_login(:'f1_user'); set role authenticated;
+select t.expect_error('select public.submit_manual_payment(''topup'', ''MTN'', ''0772000222'', ''TX12121212'', 5000)',
+  'mobile-money prompt', 'manual deposits are off when Host switches to Flutterwave');
+reset role;
+
 \echo 'PASS: all Oriwa Supabase database checks'
