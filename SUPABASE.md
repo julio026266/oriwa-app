@@ -9,7 +9,7 @@ Realtime pushes live updates to the apps, and Edge Functions handle mobile money
 |---|---|
 | Project | `gwjjqlltsbmsoyxjanvb` (organization **Oriwa**, region eu-west-1) |
 | API URL | `https://gwjjqlltsbmsoyxjanvb.supabase.co` |
-| Database | 21 tables, row-level security on all of them, 52 app functions, 10 migrations |
+| Database | 21 tables, row-level security on all of them, 55 app functions, 11 migrations |
 | Storage | private `captain-docs` (captain photos) · private `trip-backups` (CSV trip backups, Host only) |
 | Realtime | `trips`, `captains`, `captain_private`, `trip_messages`, `support_messages` |
 | Cron | `oriwa-expire-offers` every 5 s (starts due bookings, rotates 30-second offers, re-offers open requests) |
@@ -62,9 +62,16 @@ refuses approval until all four photos are in) and **Add float** (e.g. UGX 5,000
 cash at the office) so they can take cash rides. Captains must pass the daily safety
 check before they can go online — the database enforces it.
 
-### 4. Mobile money (when you have a Flutterwave account)
-Until this is set up, MoMo/Airtel buttons show "Mobile money is not switched on yet"
-and the Host adds float manually.
+### 4. Mobile money
+**Manual (default, no gateway).** Oriwa Host → **Payments** → tap *Oriwa's mobile money
+numbers* and enter Oriwa's MTN and/or Airtel number and the registered name. Captains
+(top-ups) and passengers (mobile-money fares) then see that number, send the money from
+their own phone, and type the transaction ID from their SMS. Each deposit waits in
+Host → Payments: check the SMS on the Oriwa phone, then **Confirm** (float credited,
+captain goes online automatically / fare marked paid) or **Reject**. A transaction ID
+can only be used once.
+
+**Automatic (Flutterwave), later.** Switch Host → Payments → Mode to `flutterwave`, then:
 
 1. Flutterwave dashboard → Settings → API keys → copy the **Secret key**.
 2. Flutterwave → Settings → Webhooks: URL
@@ -81,7 +88,7 @@ The apps already point at this project, so nothing needs configuring: run the
 **Build Oriwa APKs** workflow (see `INSTALL-APKS.md`).
 
 ### 6. Optional: deploy database changes from GitHub
-`.github/workflows/supabase.yml` tests every change to `supabase/` (173 checks) and,
+`.github/workflows/supabase.yml` tests every change to `supabase/` (195 checks) and,
 on `main`, deploys it — once you add repository secrets `SUPABASE_ACCESS_TOKEN`
 and `SUPABASE_DB_PASSWORD` and the variable `SUPABASE_PROJECT_REF` =
 `gwjjqlltsbmsoyxjanvb`. The migration files are named to match the versions already
@@ -128,9 +135,9 @@ for f in $(ls supabase/migrations/*.sql | grep -v _oriwa_cron.sql); do psql -d o
 psql -v ON_ERROR_STOP=1 -d oriwa -f supabase/tests/smoke.sql
 ```
 
-It plays out riders, captains and an admin and checks 173 rules: documents, dispatch modes, 30-second offers, chat and contact, Host allocation, Oriwa Special, waiting-longest matching, the open board, services, promos, bookings, deliveries, support, the cash
-threshold, surge, settlement, offer expiry, privacy, admin-only actions and payment
-idempotency.
+It plays out riders, captains and an admin and checks 195 rules: documents, dispatch modes, 30-second offers, chat and contact, Host allocation, Oriwa Special, waiting-longest matching, the open board, services, promos, bookings, deliveries, support, the cash
+threshold, surge, settlement, offer expiry, privacy, admin-only actions, payment
+idempotency and manual mobile-money deposits.
 
 ## About `oriwa-host/`
 The Node.js server from earlier is kept as a reference engine and for offline
