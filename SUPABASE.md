@@ -9,11 +9,11 @@ Realtime pushes live updates to the apps, and Edge Functions handle mobile money
 |---|---|
 | Project | `gwjjqlltsbmsoyxjanvb` (organization **Oriwa**, region eu-west-1) |
 | API URL | `https://gwjjqlltsbmsoyxjanvb.supabase.co` |
-| Database | 21 tables, row-level security on all of them, 55 app functions, 11 migrations |
+| Database | 21 tables, row-level security on all of them, 55 app functions, 12 migrations |
 | Storage | private `captain-docs` (captain photos) · private `trip-backups` (CSV trip backups, Host only) |
 | Realtime | `trips`, `captains`, `captain_private`, `trip_messages`, `support_messages` |
 | Cron | `oriwa-expire-offers` every 5 s (starts due bookings, rotates 30-second offers, re-offers open requests) |
-| Edge Functions | `momo-collect` (signed-in users) · `payment-webhook` (Flutterwave, hash-checked) |
+| Edge Functions | `momo-collect` (signed-in users) · `momo-status` (app checks + MTN/Airtel callbacks) · `payment-webhook` (Flutterwave, hash-checked) |
 
 ```
  Oriwa Rides ─┐                         ┌───────────── Supabase ─────────────┐
@@ -71,7 +71,26 @@ Host → Payments: check the SMS on the Oriwa phone, then **Confirm** (float cre
 captain goes online automatically / fare marked paid) or **Reject**. A transaction ID
 can only be used once.
 
-**Automatic (Flutterwave), later.** Switch Host → Payments → Mode to `flutterwave`, then:
+**Automatic, straight from MTN and Airtel (`direct`).** The payer types their number,
+the app picks MTN or Airtel from it (077/078/076 → MTN, 070/074/075 → Airtel) and a
+PIN prompt pops up on their phone — no codes to dial. The app waits and confirms by
+itself (`momo-status` asks the network; nothing is credited on a callback alone).
+Add these in Supabase → **Edge Functions → Secrets** (leave a network out to keep it off),
+then set Host → Payments → Mode to `direct`:
+
+| Secret | Value |
+|---|---|
+| `MTN_ENV` | `sandbox` to test, `mtnuganda` when live |
+| `MTN_COLLECTION_KEY` | Collection subscription key (MTN MoMo developer / partner portal) |
+| `MTN_API_USER`, `MTN_API_KEY` | API user and key for that subscription |
+| `AIRTEL_ENV` | `uat` to test, `live` when live |
+| `AIRTEL_CLIENT_ID`, `AIRTEL_CLIENT_SECRET` | from the Airtel Africa developer portal (Collection API) |
+
+In the Airtel portal set the callback URL to
+`https://gwjjqlltsbmsoyxjanvb.supabase.co/functions/v1/momo-status`. MTN's callback is sent
+automatically with each request.
+
+**Automatic through Flutterwave.** Switch Host → Payments → Mode to `flutterwave`, then:
 
 1. Flutterwave dashboard → Settings → API keys → copy the **Secret key**.
 2. Flutterwave → Settings → Webhooks: URL
