@@ -107,7 +107,7 @@ The apps already point at this project, so nothing needs configuring: run the
 **Build Oriwa APKs** workflow (see `INSTALL-APKS.md`).
 
 ### 6. Optional: deploy database changes from GitHub
-`.github/workflows/supabase.yml` tests every change to `supabase/` (195 checks) and,
+`.github/workflows/supabase.yml` tests every change to `supabase/` (197 checks) and,
 on `main`, deploys it — once you add repository secrets `SUPABASE_ACCESS_TOKEN`
 and `SUPABASE_DB_PASSWORD` and the variable `SUPABASE_PROJECT_REF` =
 `gwjjqlltsbmsoyxjanvb`. The migration files are named to match the versions already
@@ -154,7 +154,7 @@ for f in $(ls supabase/migrations/*.sql | grep -v _oriwa_cron.sql); do psql -d o
 psql -v ON_ERROR_STOP=1 -d oriwa -f supabase/tests/smoke.sql
 ```
 
-It plays out riders, captains and an admin and checks 195 rules: documents, dispatch modes, 30-second offers, chat and contact, Host allocation, Oriwa Special, waiting-longest matching, the open board, services, promos, bookings, deliveries, support, the cash
+It plays out riders, captains and an admin and checks 197 rules: documents, dispatch modes, 30-second offers, chat and contact, Host allocation, Oriwa Special, waiting-longest matching, the open board, services, promos, bookings, deliveries, support, the cash
 threshold, surge, settlement, offer expiry, privacy, admin-only actions, payment
 idempotency and manual mobile-money deposits.
 
