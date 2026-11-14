@@ -69,6 +69,13 @@ jobs:
             [ -f "$g" ] || continue
             sed -i -E 's/compileSdk( =|) flutter\.compileSdkVersion/compileSdk\1 36/; s/minSdk( =|) flutter\.minSdkVersion/minSdk\1 24/; s/minSdkVersion flutter\.minSdkVersion/minSdkVersion 24/; s/compileSdkVersion flutter\.compileSdkVersion/compileSdkVersion 36/' "$g"
             grep -nE "compileSdk|minSdk" "$g"
+            # Android lint can crash on plugin Java sources (e.g. maps plugin Convert.java);
+            # it is not needed to build the APK, so skip the release lint check.
+            if [[ "$g" == *.kts ]]; then
+              printf '\nandroid {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\n' >> "$g"
+            else
+              printf '\nandroid {\n    lint {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n}\n' >> "$g"
+            fi
           done
 
       - name: Google Maps key (optional — 3D map with street labels)
