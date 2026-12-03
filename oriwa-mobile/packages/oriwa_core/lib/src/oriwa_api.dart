@@ -177,6 +177,9 @@ class OriwaApi {
         'p_nin': nin, 'p_permit_class': permitClass, 'p_stage': stage, 'p_emergency_contacts': emergencyContacts,
       });
 
+  /// The signed-in captain picks their stage from Host's list.
+  Future<void> setMyStage(String stageId) => _rpc('captain_set_stage', {'p_stage': stageId});
+
   Future<void> safetyCheck({required bool jacket, required bool helmet, required bool spareHelmet}) =>
       _rpc('captain_safety_check', {'p_jacket': jacket, 'p_helmet': helmet, 'p_spare_helmet': spareHelmet});
 
@@ -365,6 +368,14 @@ class OriwaApi {
   Future<void> adminSavePlace({String? id, required String name, String? area, required double lat, required double lng, bool active = true}) =>
       _rpc('admin_save_place', {'p_id': id, 'p_name': name, 'p_area': area, 'p_lat': lat, 'p_lng': lng, 'p_active': active});
   Future<void> adminDeletePlace(String id) => _rpc('admin_delete_place', {'p_id': id});
+  Future<void> adminSaveStage({String? id, required String name, String? area, required double lat, required double lng,
+          bool active = true, int sort = 0}) =>
+      _rpc('admin_save_stage', {'p_id': id, 'p_name': name, 'p_area': area, 'p_lat': lat, 'p_lng': lng,
+        'p_active': active, 'p_sort': sort});
+  Future<void> adminDeleteStage(String id) => _rpc('admin_delete_stage', {'p_id': id});
+  /// Host sets a captain's stage.
+  Future<void> adminSetCaptainStage(String captainId, String stageId) =>
+      _rpc('captain_set_stage', {'p_stage': stageId, 'p_captain': captainId});
   Future<String> adminStartChat(String userId, String app, String subject, String body) async {
     final row = Map<String, dynamic>.from(await _rpc('admin_start_chat',
         {'p_user': userId, 'p_app': app, 'p_subject': subject, 'p_body': body}) as Map);

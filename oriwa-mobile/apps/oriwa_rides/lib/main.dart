@@ -1242,9 +1242,13 @@ class _BookingPageState extends State<BookingPage> {
                     crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(c.car.isEmpty ? 'Vehicle' : c.car, maxLines: 1, overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontWeight: FontWeight.w800, color: kBrand)),
-                      Text('${c.name} · ${c.plate ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12)),
-                      Text('★ ${c.rating.toStringAsFixed(1)}${c.grade != null ? ' · Oriwa grade ${c.grade}/5' : ''}',
+                      Row(children: [
+                        Flexible(child: VerifiedName('${c.name} · ${c.plate ?? ''}', verified: c.verified,
+                            style: const TextStyle(fontSize: 12), tickSize: 13)),
+                      ]),
+                      Text('★ ${c.rating.toStringAsFixed(1)} · ${CaptainBadges.tripsLabel(c.trips)}'
+                          '${c.grade != null ? ' · grade ${c.grade}/5' : ''}',
+                          maxLines: 1, overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 11.5, color: kWarn, fontWeight: FontWeight.w700)),
                       Text(_capMeta(c), maxLines: 1, overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 11.5, color: Colors.black54)),
@@ -1273,7 +1277,10 @@ class _BookingPageState extends State<BookingPage> {
         child: SingleChildScrollView(child: Padding(padding: const EdgeInsets.all(14), child: Column(
           crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             Text(c.car, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-            Text('${c.name} · ${c.plate ?? ''}${c.capacity != null ? ' · ${c.capacity}' : ''}'),
+            VerifiedName('${c.name} · ${c.plate ?? ''}${c.capacity != null ? ' · ${c.capacity}' : ''}',
+                verified: c.verified, style: const TextStyle(fontSize: 14)),
+            const SizedBox(height: 6),
+            CaptainBadges(verified: c.verified, rating: c.rating, trips: c.trips, stage: c.stage),
             const SizedBox(height: 10),
             const Text('Outside', style: TextStyle(fontWeight: FontWeight.w700)),
             ClipRRect(borderRadius: BorderRadius.circular(10), child: SizedBox(height: 200, width: double.infinity,
@@ -1336,10 +1343,13 @@ class _BookingPageState extends State<BookingPage> {
           CircleAvatar(backgroundColor: kBrand, child: Text(c.name.isEmpty ? '?' : c.name[0], style: const TextStyle(color: Colors.white))),
           const SizedBox(width: 10),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(c.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+            VerifiedName(c.name, verified: c.verified, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
             Text('${c.vehicleLabel.isNotEmpty ? '${c.vehicleLabel} · ' : ''}${c.plate ?? ''}'
-                '${c.helmet != null && c.product == 'boda' ? ' · helmet ${c.helmet}' : ''} · ★ ${c.rating.toStringAsFixed(1)}',
+                '${c.helmet != null && c.product == 'boda' ? ' · helmet ${c.helmet}' : ''}',
                 style: TextStyle(color: Colors.grey[700], fontSize: 12.5)),
+            const SizedBox(height: 5),
+            CaptainBadges(verified: c.verified, rating: c.rating, trips: c.completedTrips, stage: c.stageName,
+                safetyChecked: c.onTrip || c.online),
             if (t.assignedByHost) const Text('Allocated by Oriwa Host', style: TextStyle(color: kBrand2, fontSize: 12, fontWeight: FontWeight.w700)),
           ])),
         ]),

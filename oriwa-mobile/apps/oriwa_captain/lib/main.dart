@@ -86,8 +86,19 @@ class _RegisterCaptainState extends State<RegisterCaptain> {
       color = TextEditingController(), capacity = TextEditingController();
   bool busy = false;
   String? error;
+  List<Stage> stages = const [];
+  String? stageId; // id from Host's list; '' = "not listed" (typed by hand); null = not chosen yet
+  bool get _pickedStage => stageId != null && stageId!.isNotEmpty;
+
+  @override
+  void initState() {
+    super.initState();
+    api.appConfig('captain').then((c) { if (mounted) setState(() => stages = c.stages); }).catchError((_) {});
+  }
 
   Future<void> _submit() async {
+    if (stages.isNotEmpty && stageId == null) { setState(() => error = 'Choose your stage.'); return; }
+    if (_pickedStage) f['stage']!.text = stages.firstWhere((g) => g.id == stageId).name;
     final missing = f.values.any((c) => c.text.trim().isEmpty);
     final filled = contacts.where((c) => c.name.text.trim().isNotEmpty && c.phone.text.trim().isNotEmpty).toList();
     if (missing) { setState(() => error = 'Please fill in every field.'); return; }
@@ -103,6 +114,7 @@ class _RegisterCaptainState extends State<RegisterCaptain> {
         permitClass: permit, stage: f['stage']!.text.trim(),
         emergencyContacts: [for (final c in filled) {'name': c.name.text.trim(), 'phone': c.phone.text.trim()}],
       );
+      if (_pickedStage) await api.setMyStage(stageId!);
       if (make.text.trim().isNotEmpty && model.text.trim().isNotEmpty) {
         await api.applyClass(code: product == 'truck' ? truckClass : null, make: make.text.trim(), model: model.text.trim(),
             color: color.text.trim().isEmpty ? null : color.text.trim(),
@@ -182,7 +194,21 @@ class _RegisterCaptainState extends State<RegisterCaptain> {
             ],
             onChanged: (v) => setState(() => permit = v ?? permit),
           )),
-          _field(f['stage']!, 'Stage / park', hint: 'Ishaka Taxi Park'),
+          if (stages.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 10), child: DropdownButtonFormField<String>(
+            value: stageId,
+            hint: const Text('Choose your stage'),
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Your stage / park', border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.place, color: kBrand)),
+            items: [
+              for (final g in stages) DropdownMenuItem(value: g.id,
+                  child: Text(g.area == null ? g.name : '${g.name} · ${g.area}', overflow: TextOverflow.ellipsis)),
+              const DropdownMenuItem(value: '', child: Text('My stage is not listed')),
+            ],
+            onChanged: (v) => setState(() { stageId = v; if (v == '') f['stage']!.clear(); }),
+          )),
+          if (stages.isEmpty || stageId == '')
+            _field(f['stage']!, stages.isEmpty ? 'Stage / park' : 'Type your stage name', hint: 'Ishaka Taxi Park'),
           const SizedBox(height: 6),
           const Text('Emergency contacts (at least two)', style: TextStyle(fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),
@@ -425,7 +451,8 @@ class _CaptainHomeState extends State<CaptainHome> {
               : CircleAvatar(radius: 18, backgroundColor: kAccent, backgroundImage: NetworkImage(avatarUrl!)),
           const SizedBox(width: 8),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(c == null ? 'Oriwa Captain' : c.name, overflow: TextOverflow.ellipsis),
+            c == null ? const Text('Oriwa Captain') : VerifiedName(c.name, verified: c.verified,
+                style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w600, color: Colors.white), tickSize: 17),
             if (c != null) Text(captainRole(c.product, c.vehicleClass),
                 style: const TextStyle(fontSize: 12, color: Colors.white70)),
           ])),
@@ -496,12 +523,40 @@ class _CaptainHomeState extends State<CaptainHome> {
       const SizedBox(width: 12),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('$label · ${captainRole(c.product, c.vehicleClass)}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-        Text('${c.plate ?? ''}${c.helmet != null && c.product == 'boda' ? ' · ${c.helmet}' : ''} · ★ ${c.rating.toStringAsFixed(1)}',
+        Text('${c.plate ?? ''}${c.helmet != null && c.product == 'boda' ? ' · ${c.helmet}' : ''}',
             style: const TextStyle(color: Colors.black54)),
+        const SizedBox(height: 6),
+        CaptainBadges(verified: c.verified, rating: c.rating, trips: c.completedTrips, stage: c.stageName,
+            safetyChecked: c.online || c.onTrip),
+        if ((cfg?.stages.isNotEmpty ?? false) && active.isEmpty) Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+          style: TextButton.styleFrom(padding: EdgeInsets.zero, visualDensity: VisualDensity.compact),
+          onPressed: busy ? null : () => _pickStage(c),
+          icon: const Icon(Icons.edit_location_alt, size: 18),
+          label: Text(c.stageName == null ? 'Choose your stage' : 'Change stage'),
+        )),
       ])),
       if (c.online && active.isEmpty)
         OutlinedButton(onPressed: busy ? null : () => _run(() => api.setStatus('offline'), "You're offline"), child: const Text('Go offline')),
     ]));
+  }
+
+  Future<void> _pickStage(CaptainProfile c) async {
+    final list = cfg?.stages ?? const <Stage>[];
+    final picked = await showModalBottomSheet<Stage>(context: context, showDragHandle: true, builder: (ctx) => SafeArea(
+      child: ListView(shrinkWrap: true, children: [
+        const Padding(padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text('Your stage', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
+        for (final g in list) ListTile(
+          leading: Icon(Icons.place, color: g.id == c.stageId ? kGood : kBrand),
+          title: Text(g.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: g.area == null ? null : Text(g.area!),
+          trailing: g.id == c.stageId ? const Icon(Icons.check, color: kGood) : null,
+          onTap: () => Navigator.pop(ctx, g),
+        ),
+      ]),
+    ));
+    if (picked == null || picked.id == c.stageId) return;
+    await _run(() => api.setMyStage(picked.id), 'Stage set to ${picked.name}');
   }
 
   // ---------------------------------------------------------------- documents

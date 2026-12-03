@@ -163,12 +163,16 @@ class CaptainProfile {
   final String? vehicleClass, vehicleMake, vehicleModel, vehicleColor, capacity;
   final String classStatus; // none | pending | approved | rejected
   final int? vehicleYear, hostGrade;
+  final String? stageId, stageName;
+  final DateTime? verifiedAt, createdAt;
+  final int completedTrips;
 
   const CaptainProfile({
     required this.id, required this.name, required this.product, this.plate, this.helmet,
     required this.kyc, required this.status, this.lat, this.lng, required this.rating,
     this.vehicleClass, this.vehicleMake, this.vehicleModel, this.vehicleColor, this.capacity,
     this.classStatus = 'none', this.vehicleYear, this.hostGrade,
+    this.stageId, this.stageName, this.verifiedAt, this.createdAt, this.completedTrips = 0,
   });
 
   factory CaptainProfile.fromRow(Map<String, dynamic> r) => CaptainProfile(
@@ -190,7 +194,15 @@ class CaptainProfile {
         classStatus: (r['class_status'] as String?) ?? 'none',
         vehicleYear: r['vehicle_year'] == null ? null : _i(r['vehicle_year']),
         hostGrade: r['host_grade'] == null ? null : _i(r['host_grade']),
+        stageId: r['stage_id'] as String?,
+        stageName: r['stage_name'] as String?,
+        verifiedAt: _t(r['verified_at']),
+        createdAt: _t(r['created_at']),
+        completedTrips: r['completed_trips'] == null ? 0 : _i(r['completed_trips']),
       );
+
+  /// Shows the Oriwa verified tick: KYC approved by Oriwa Host.
+  bool get verified => kyc == 'approved';
 
   String get vehicleLabel => [vehicleColor, vehicleMake, vehicleModel].whereType<String>().join(' ');
 
@@ -267,6 +279,7 @@ class AppConfig {
   final List<({String id, String title, String? body})> announcements;
   final List<SavedPlace> places;
   final List<VehicleClass> classes;
+  final List<Stage> stages;
   final int offerSeconds, boardRefreshS, minOnlineBoda, minOnlineCar;
   /// 'manual' = pay to Oriwa's own MTN/Airtel numbers and type the SMS transaction ID; 'flutterwave' = phone prompt.
   final String momoMode;
@@ -274,7 +287,7 @@ class AppConfig {
 
   const AppConfig({required this.market, required this.deliveriesEnabled, required this.schedulingEnabled,
       required this.deliveryFee, this.supportPhone, required this.services, required this.announcements,
-      this.places = const [], this.classes = const [], this.offerSeconds = 30, this.boardRefreshS = 30,
+      this.places = const [], this.classes = const [], this.stages = const [], this.offerSeconds = 30, this.boardRefreshS = 30,
       this.minOnlineBoda = 1000, this.minOnlineCar = 5000,
       this.momoMode = 'manual', this.mtnNumber, this.airtelNumber, this.momoName});
 
@@ -295,6 +308,7 @@ class AppConfig {
         ],
         places: [for (final p in (j['places'] as List? ?? const [])) SavedPlace.fromJson(Map<String, dynamic>.from(p as Map))],
         classes: [for (final c in (j['classes'] as List? ?? const [])) VehicleClass.fromJson(Map<String, dynamic>.from(c as Map))],
+        stages: [for (final g in (j['stages'] as List? ?? const [])) Stage.fromJson(Map<String, dynamic>.from(g as Map))],
         offerSeconds: _i(j['offer_seconds'], 30),
         boardRefreshS: _i(j['board_refresh_s'], 30),
         minOnlineBoda: _i(j['min_online_boda'], 1000),
@@ -333,6 +347,17 @@ class SavedPlace {
         lat: _d(j['lat']), lng: _d(j['lng']));
 }
 
+/// A boda stage / park, managed by Oriwa Host (Host → Stages).
+class Stage {
+  final String id, name;
+  final String? area;
+  final double lat, lng;
+  const Stage({required this.id, required this.name, this.area, required this.lat, required this.lng});
+  factory Stage.fromJson(Map<String, dynamic> j) => Stage(
+        id: j['id'] as String, name: j['name'] as String, area: j['area'] as String?,
+        lat: _d(j['lat']), lng: _d(j['lng']));
+}
+
 /// A special-layer vehicle class (Premium, Van, Small/Big truck) with Host-set rates.
 class VehicleClass {
   final String code, label;
@@ -357,15 +382,21 @@ class ClassCaptain {
   final int? year, grade, awayM;
   final double rating;
   final Map<String, String> photos; // vehicle_outside / vehicle_inside → storage path
+  final bool verified;
+  final int trips;
+  final String? stage;
   const ClassCaptain({required this.id, required this.name, this.make, this.model, this.color, this.plate,
-      this.capacity, this.year, this.grade, this.awayM, required this.rating, this.photos = const {}});
+      this.capacity, this.year, this.grade, this.awayM, required this.rating, this.photos = const {},
+      this.verified = false, this.trips = 0, this.stage});
   factory ClassCaptain.fromJson(Map<String, dynamic> j) => ClassCaptain(
         id: j['id'] as String, name: (j['name'] as String?) ?? 'Captain',
         make: j['make'] as String?, model: j['model'] as String?, color: j['color'] as String?,
         plate: j['plate'] as String?, capacity: j['capacity'] as String?,
         year: j['year'] == null ? null : _i(j['year']), grade: j['grade'] == null ? null : _i(j['grade']),
         awayM: j['away_m'] == null ? null : _i(j['away_m']), rating: _d(j['rating'], 5),
-        photos: {for (final e in ((j['photos'] as Map?) ?? const {}).entries) e.key as String: e.value as String});
+        photos: {for (final e in ((j['photos'] as Map?) ?? const {}).entries) e.key as String: e.value as String},
+        verified: (j['verified'] as bool?) ?? false, trips: j['trips'] == null ? 0 : _i(j['trips']),
+        stage: j['stage'] as String?);
 
   String get car => [color, make, model, if (year != null) '$year'].whereType<String>().join(' ');
 }

@@ -9,7 +9,7 @@ Realtime pushes live updates to the apps, and Edge Functions handle mobile money
 |---|---|
 | Project | `gwjjqlltsbmsoyxjanvb` (organization **Oriwa**, region eu-west-1) |
 | API URL | `https://gwjjqlltsbmsoyxjanvb.supabase.co` |
-| Database | 21 tables, row-level security on all of them, 55 app functions, 12 migrations |
+| Database | 22 tables, row-level security on all of them, 58 app functions, 13 migrations |
 | Storage | private `captain-docs` (captain photos) · private `trip-backups` (CSV trip backups, Host only) |
 | Realtime | `trips`, `captains`, `captain_private`, `trip_messages`, `support_messages` |
 | Cron | `oriwa-expire-offers` every 5 s (starts due bookings, rotates 30-second offers, re-offers open requests) |
@@ -107,7 +107,7 @@ The apps already point at this project, so nothing needs configuring: run the
 **Build Oriwa APKs** workflow (see `INSTALL-APKS.md`).
 
 ### 6. Optional: deploy database changes from GitHub
-`.github/workflows/supabase.yml` tests every change to `supabase/` (197 checks) and,
+`.github/workflows/supabase.yml` tests every change to `supabase/` (213 checks) and,
 on `main`, deploys it — once you add repository secrets `SUPABASE_ACCESS_TOKEN`
 and `SUPABASE_DB_PASSWORD` and the variable `SUPABASE_PROJECT_REF` =
 `gwjjqlltsbmsoyxjanvb`. The migration files are named to match the versions already
@@ -126,6 +126,8 @@ applied, so the first deploy only applies new changes.
 | Host allocation | Host can allocate or re-allocate any free verified captain to a waiting or accepted passenger | `admin_assign_trip` |
 | Oriwa Special | vehicle classes (Premium, Van, Small truck, Big truck) with Host rates; captains apply, Host approves + grades 1–5; riders see the car (outside/inside photos) and may choose the captain | `vehicle_classes`, `class_captains`, `request_trip(p_vehicle_class, p_preferred_captain)` |
 | Places | named pickup/drop-off points managed by Host (Kizinda, KIU, hotels…) | `places`, `admin_save_place` |
+| Stages | boda stages / parks managed by Host; captains pick theirs; riders see it on the captain card | `stages`, `admin_save_stage`, `captain_set_stage` |
+| Verified tick & badges | tick when KYC is approved (`captains.verified_at`), trip count kept by a trigger (`completed_trips`), Top rated at ★4.8 over 20+ trips | `captains`, `class_captains`, `admin_snapshot` |
 | Open board | requests nobody accepts stay open; any idle captain can pick them from anywhere; re-offered when a captain frees up; closed after 10 minutes | `captain_open_trips`, `claim_trip`, cron |
 | Documents | everyone: profile photo (Host + captain only), driving licence, National ID; car/truck drivers also vehicle outside + inside | `internal.required_documents`, `admin_set_kyc` |
 | Archive & deletion | Host clears finished trips into `trip_archive` (+ CSV in `trip-backups`); deleting a rider/captain archives their trips and logs the profile in `deleted_profiles` | `admin_archive_trips`, `admin_delete_rider`, `admin_delete_captain` |
@@ -154,7 +156,7 @@ for f in $(ls supabase/migrations/*.sql | grep -v _oriwa_cron.sql); do psql -d o
 psql -v ON_ERROR_STOP=1 -d oriwa -f supabase/tests/smoke.sql
 ```
 
-It plays out riders, captains and an admin and checks 197 rules: documents, dispatch modes, 30-second offers, chat and contact, Host allocation, Oriwa Special, waiting-longest matching, the open board, services, promos, bookings, deliveries, support, the cash
+It plays out riders, captains and an admin and checks 213 rules: documents, dispatch modes, 30-second offers, chat and contact, Host allocation, Oriwa Special, waiting-longest matching, the open board, services, promos, bookings, deliveries, support, the cash
 threshold, surge, settlement, offer expiry, privacy, admin-only actions, payment
 idempotency and manual mobile-money deposits.
 

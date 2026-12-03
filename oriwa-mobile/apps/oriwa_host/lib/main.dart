@@ -113,7 +113,7 @@ class _HostDashboardState extends State<HostDashboard> {
     ));
   }
 
-  static const _tabs = ['Live', 'Payments', 'Trips', 'Captains', 'Special', 'Riders', 'Places', 'Services', 'Promos', 'Banners', 'Support', 'Rates', 'Backup'];
+  static const _tabs = ['Live', 'Payments', 'Trips', 'Captains', 'Special', 'Riders', 'Stages', 'Places', 'Services', 'Promos', 'Banners', 'Support', 'Rates', 'Backup'];
 
   String _tabLabel(int i, Map<String, dynamic> st) {
     final n = switch (_tabs[i]) {
@@ -135,7 +135,9 @@ class _HostDashboardState extends State<HostDashboard> {
         'Live' => _live(_rows(s['links']), _rows(s['captains'])),
         'Payments' => _payments(_rows(s['deposits']), Map<String, dynamic>.from((s['options'] as Map?) ?? const {})),
         'Trips' => [..._scheduled(_rows(s['scheduled'])), ..._trips(_rows(s['trips']))],
-        'Captains' => _captains(_rows(s['captains'])),
+        'Captains' => _captains(_rows(s['captains']), Map<String, dynamic>.from((s['captain_badges'] as Map?) ?? const {}),
+            _rows(s['stages'])),
+        'Stages' => _stages(_rows(s['stages'])),
         'Special' => _special(_rows(s['classes']), _rows(s['captains'])),
         'Riders' => _riders(_rows(s['riders'])),
         'Places' => _places(_rows(s['places'])),
@@ -264,7 +266,7 @@ class _HostDashboardState extends State<HostDashboard> {
           ),
         )];
 
-  List<Widget> _captains(List<Map<String, dynamic>> caps) => caps.isEmpty
+  List<Widget> _captains(List<Map<String, dynamic>> caps, Map<String, dynamic> badges, List<Map<String, dynamic>> stages) => caps.isEmpty
       ? [const Padding(padding: EdgeInsets.all(20), child: Text('No captains have registered yet.', style: TextStyle(color: Colors.black54)))]
       : [for (final c in caps) Card(
           elevation: 0,
@@ -274,7 +276,7 @@ class _HostDashboardState extends State<HostDashboard> {
               _avatar(c),
               const SizedBox(width: 10),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(c['name'] as String, style: const TextStyle(fontWeight: FontWeight.w800)),
+                VerifiedName(c['name'] as String, verified: c['kyc'] == 'approved'),
                 Row(children: [
                   Icon(c['product'] == 'boda' ? Icons.two_wheeler : (c['vehicle_class'] as String? ?? '').contains('truck')
                       ? Icons.local_shipping : Icons.directions_car_filled,
@@ -288,8 +290,15 @@ class _HostDashboardState extends State<HostDashboard> {
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _statusColor(c['kyc'] == 'approved' ? c['status'] as String : c['kyc'] as String))),
             ]),
             const SizedBox(height: 4),
-            Text('${c['plate'] ?? ''}${c['product'] == 'boda' ? ' · helmet ${c['helmet'] ?? '—'}' : ''} · ★ ${c['rating']}', style: const TextStyle(color: Colors.black54)),
-            Text('NIN ${c['nin'] ?? '—'} · permit ${c['permit_class'] ?? '—'} · ${c['stage'] ?? '—'} · ${c['phone'] ?? ''}',
+            Text('${c['plate'] ?? ''}${c['product'] == 'boda' ? ' · helmet ${c['helmet'] ?? '—'}' : ''}', style: const TextStyle(color: Colors.black54)),
+            Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: CaptainBadges(
+              verified: c['kyc'] == 'approved',
+              rating: ((c['rating'] as num?) ?? 5).toDouble(),
+              trips: ((badges[c['id']] as Map?)?['trips'] as num?)?.toInt() ?? 0,
+              stage: ((badges[c['id']] as Map?)?['stage'] as String?),
+            )),
+            Text('NIN ${c['nin'] ?? '—'} · permit ${c['permit_class'] ?? '—'}'
+                '${(badges[c['id']] as Map?)?['stage'] == null ? ' · typed stage: ${c['stage'] ?? '—'}' : ''} · ${c['phone'] ?? ''}',
                 style: const TextStyle(color: Colors.black54, fontSize: 12)),
             Text('Float ${formatUgx(c['wallet'] as num)}', style: const TextStyle(fontWeight: FontWeight.w700)),
             if (c['vehicle_make'] != null || c['vehicle_class'] != null) Text(
@@ -323,6 +332,8 @@ class _HostDashboardState extends State<HostDashboard> {
                 onPressed: () => _do(() => api.adminSetKyc(c['id'] as String, 'rejected'), '${c['name']} rejected'),
                 child: Text(c['kyc'] == 'approved' ? 'Suspend' : 'Reject')),
               OutlinedButton(onPressed: () => _addFloat(c), child: const Text('Add float')),
+              if (stages.isNotEmpty) OutlinedButton.icon(onPressed: () => _setCaptainStage(c, stages),
+                  icon: const Icon(Icons.place, size: 18), label: const Text('Set stage')),
               IconButton(tooltip: 'Call', icon: const Icon(Icons.call, color: kBrand), onPressed: () => callNumber(c['phone'] as String?)),
               IconButton(tooltip: 'Chat', icon: const Icon(Icons.chat_bubble_outline, color: kBrand),
                   onPressed: () => _chatWith(c['user_id'] as String?, 'captain', c['name'] as String, c['phone'] as String?)),
@@ -1054,6 +1065,94 @@ class _HostDashboardState extends State<HostDashboard> {
         product: r['Base service']!, base: nums[0]!, perKm: nums[1]!, perMin: nums[2]!, minFare: nums[3]!,
         enabled: r['Enabled'] == 'yes', servesStandard: r['Also takes normal car trips'] == 'yes', sort: _int(r['Order in list']) ?? 0),
         'Class saved');
+  }
+
+  // ------------------------------------------------------------ stages
+  List<Widget> _stages(List<Map<String, dynamic>> rows) => [
+        _addButton('Add a stage (pin it on the map)', () => _editStage(null)),
+        _hint('Captains pick their stage when they sign up (or later under Change stage). Riders see it on the '
+            'captain card next to the verified tick.'),
+        if (rows.isNotEmpty) Padding(padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6), child: Wrap(spacing: 8, children: [
+          OriwaBadge(icon: Icons.place, label: '${rows.length} stages', color: kBrand),
+          OriwaBadge(icon: Icons.two_wheeler, label: '${rows.fold<num>(0, (a, g) => a + ((g['captains'] as num?) ?? 0))} captains'),
+          OriwaBadge(icon: Icons.verified, color: kGood,
+              label: '${rows.fold<num>(0, (a, g) => a + ((g['verified'] as num?) ?? 0))} verified'),
+        ])),
+        for (final g in rows) _card(ListTile(
+          leading: CircleAvatar(backgroundColor: g['active'] == true ? kBrand : Colors.black12,
+              child: Text('${g['captains'] ?? 0}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800))),
+          title: Text(g['name'] as String, style: const TextStyle(fontWeight: FontWeight.w800)),
+          subtitle: Text('${g['area'] ?? ''}${g['area'] == null ? '' : ' · '}'
+              '${g['verified'] ?? 0} verified · ${g['online'] ?? 0} online now${g['active'] == true ? '' : ' · hidden'}'),
+          onTap: () => _editStage(g),
+          trailing: IconButton(icon: const Icon(Icons.delete_outline, color: kBad), tooltip: 'Delete stage',
+              onPressed: () async {
+                final n = (g['captains'] as num?) ?? 0;
+                final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+                  title: Text('Delete ${g['name']}?'),
+                  content: Text(n == 0 ? 'No captains use this stage.'
+                      : '$n captain${n == 1 ? '' : 's'} will need to choose a new stage.'),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                    FilledButton(style: FilledButton.styleFrom(backgroundColor: kBad),
+                        onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+                  ],
+                ));
+                if (ok == true) await _do(() => api.adminDeleteStage(g['id'] as String), 'Stage deleted');
+              }),
+        )),
+      ];
+
+  Future<void> _editStage(Map<String, dynamic>? g) async {
+    final name = TextEditingController(text: (g?['name'] as String?) ?? '');
+    final area = TextEditingController(text: (g?['area'] as String?) ?? 'Ishaka');
+    final sort = TextEditingController(text: '${g?['sort'] ?? 0}');
+    GeoPoint? at = g == null ? null : GeoPoint((g['lat'] as num).toDouble(), (g['lng'] as num).toDouble());
+    var active = g == null || g['active'] == true;
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, set) => AlertDialog(
+      insetPadding: const EdgeInsets.all(12),
+      title: Text(g == null ? 'Add a stage' : 'Edit stage'),
+      content: SizedBox(width: 520, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: name, decoration: const InputDecoration(labelText: 'Stage name (e.g. Ishaka Taxi Park Stage)')),
+        TextField(controller: area, decoration: const InputDecoration(labelText: 'Area')),
+        TextField(controller: sort, keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'Order in list (1 = top)')),
+        const SizedBox(height: 10),
+        Text(at == null ? 'Tap the map where the stage is' : 'Pinned: ${at!.lat.toStringAsFixed(5)}, ${at!.lng.toStringAsFixed(5)}',
+            style: TextStyle(color: at == null ? kWarn : kGood, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 6),
+        ClipRRect(borderRadius: BorderRadius.circular(12), child: SizedBox(height: 300, child: OriwaMap(
+          center: at ?? const GeoPoint(kIshakaLat, kIshakaLng), zoom: 15, tilt3d: false,
+          pins: [if (at != null) MapPin('stage', at!, PinKind.place, label: name.text.isEmpty ? 'Stage' : name.text)],
+          onTap: (p) => set(() => at = p),
+        ))),
+        SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Show to captains'), value: active,
+            onChanged: (v) => set(() => active = v)),
+      ]))),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+      ],
+    )));
+    if (ok != true) return;
+    final pt = at;
+    if (pt == null) { _snack('Tap the map to pin the stage'); return; }
+    await _do(() => api.adminSaveStage(id: g?['id'] as String?, name: name.text.trim(), area: area.text.trim(),
+        lat: pt.lat, lng: pt.lng, active: active, sort: int.tryParse(sort.text.trim()) ?? 0), 'Stage saved');
+  }
+
+  Future<void> _setCaptainStage(Map<String, dynamic> c, List<Map<String, dynamic>> stages) async {
+    final picked = await showDialog<String>(context: context, builder: (ctx) => SimpleDialog(
+      title: Text('Stage for ${c['name']}'),
+      children: [
+        for (final g in stages) SimpleDialogOption(
+          onPressed: () => Navigator.pop(ctx, g['id'] as String),
+          child: Text('${g['name']}${g['area'] == null ? '' : ' · ${g['area']}'}${g['active'] == true ? '' : ' (hidden)'}'),
+        ),
+      ],
+    ));
+    if (picked == null) return;
+    await _do(() => api.adminSetCaptainStage(c['id'] as String, picked), 'Stage set');
   }
 
   // ------------------------------------------------------------ places

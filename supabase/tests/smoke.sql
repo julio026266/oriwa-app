@@ -816,4 +816,50 @@ select t.expect_error('select public.submit_manual_payment(''topup'', ''MTN'', '
   'mobile-money prompt', 'manual deposits are off when Host switches to Flutterwave');
 reset role;
 
+\echo '--- stages, verified ticks, trip counter'
+select test_login(:'R1'); set role authenticated;
+select t.expect_error($q$select public.admin_save_stage(null, 'Fake Stage', null, 0, 0)$q$, 'admins only', 'riders cannot add stages');
+select t.expect_error('insert into public.stages (name, lat, lng) values (''Sneaky'', 0, 0)', 'permission denied',
+  'nobody writes the stages table directly');
+reset role;
+select test_login(:'AD'); set role authenticated;
+select (public.admin_save_stage(null, 'Kizinda Stage', 'Bushenyi', -0.4900, 30.2000, true, 1)).id as st1 \gset
+select (public.admin_save_stage(null, 'Old Taxi Park', 'Ishaka', -0.5440, 30.1375, false, 2)).id as st_hidden \gset
+select t.expect_error($q$select public.admin_save_stage(null, 'kizinda stage', null, 0, 0)$q$, 'already exists', 'stage names are unique');
+select t.ok(jsonb_array_length(public.admin_snapshot() -> 'stages') >= 2, 'Host sees every stage, hidden ones too');
+reset role;
+select test_login(:'CN'); set role authenticated;
+select t.expect_error(format('select public.captain_set_stage(%L)', :'st_hidden'), 'choose a stage', 'captains cannot pick a hidden stage');
+select public.captain_set_stage(:'st1');
+select t.ok((select stage_name from public.captains where id = :'cn_id') = 'Kizinda Stage', 'a captain picks a stage from the list');
+select t.ok(exists (select 1 from jsonb_array_elements(public.app_config('captain') -> 'stages') e where e ->> 'name' = 'Kizinda Stage')
+  and not exists (select 1 from jsonb_array_elements(public.app_config('captain') -> 'stages') e where e ->> 'name' = 'Old Taxi Park'),
+  'apps get only the active stages');
+select t.expect_error(format('select public.captain_set_stage(%L, %L)', :'st1', :'cf_id'), 'admins only',
+  'a captain cannot change another captain''s stage');
+reset role;
+select test_login(:'AD'); set role authenticated;
+select public.admin_save_stage(:'st1', 'Kizinda Main Stage', 'Bushenyi', -0.4900, 30.2000, true, 1);
+reset role;
+select t.ok((select stage_name from public.captains where id = :'cn_id') = 'Kizinda Main Stage', 'renaming a stage updates its captains');
+select t.ok((select stage from public.captain_private where captain_id = :'cn_id') = 'Kizinda Stage',
+  'the old stage text field is filled for older app versions');
+select t.ok((select verified_at is not null from public.captains where id = :'cn_id') = ((select kyc from public.captains where id = :'cn_id') = 'approved'),
+  'the verified tick follows KYC approval');
+update public.captains set kyc = 'rejected' where id = :'cf_id';
+select t.ok((select verified_at is null from public.captains where id = :'cf_id'), 'a rejected captain loses the tick');
+update public.captains set kyc = 'approved' where id = :'cf_id';
+select t.ok((select verified_at is not null from public.captains where id = :'cf_id'), 'approval gives the tick back');
+select t.ok(not exists (
+  select 1 from public.captains c where c.completed_trips <>
+    (select count(*) from public.trips t where t.captain_id = c.id and t.status = 'completed')
+  + (select count(*) from public.trip_archive a where (a.data ->> 'captain_id')::uuid = c.id and a.status = 'completed'
+       and not exists (select 1 from public.trips t2 where t2.id = a.trip_id))),
+  'each captain''s trip count matches their completed trips');
+select t.ok((select sum(completed_trips) from public.captains) > 0, 'completed trips are counted');
+select test_login(:'AD'); set role authenticated;
+select public.admin_delete_stage(:'st1');
+reset role;
+select t.ok((select stage_id is null and stage_name is null from public.captains where id = :'cn_id'), 'deleting a stage clears it from captains');
+
 \echo 'PASS: all Oriwa Supabase database checks'

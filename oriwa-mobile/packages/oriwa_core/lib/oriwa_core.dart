@@ -13,3 +13,4 @@ export 'src/oriwa_map.dart';
 export 'src/chat_page.dart';
 export 'src/exit_guard.dart';
 export 'src/manual_pay.dart';
+export 'src/badges.dart';
