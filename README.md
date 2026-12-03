@@ -13,6 +13,10 @@ A ride-hailing platform (boda + car) for Uganda, **launching in Bushenyi–Ishak
 The backend runs on **Supabase** (Postgres, Auth, Realtime, Edge Functions) —
 see **[SUPABASE.md](SUPABASE.md)**. Everything here is original Oriwa code.
 
+## What's new
+December 2026: boda stages, verified ticks and captain badges. See [CHANGELOG.md](CHANGELOG.md) and the
+[video walkthrough](demo/oriwa-update-stages-badges.mp4).
+
 ## Repository layout
 
 ```
@@ -34,7 +38,7 @@ oriwa/
 ├── .github/workflows/
 │   ├── build-apks.yml             # builds the 3 APKs
 │   └── supabase.yml               # tests the database, deploys supabase/ on main
-├── demo/                          # interactive prototype + the two walkthroughs
+├── demo/                          # interactive prototype, walkthroughs + update video
 ├── oriwa-host/                    # earlier Node.js engine (reference only)
 ├── SUPABASE.md                    # backend setup + rules
 └── INSTALL-APKS.md                # build and install the apps
