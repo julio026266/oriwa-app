@@ -332,6 +332,9 @@ class _HostDashboardState extends State<HostDashboard> {
                 onPressed: () => _do(() => api.adminSetKyc(c['id'] as String, 'rejected'), '${c['name']} rejected'),
                 child: Text(c['kyc'] == 'approved' ? 'Suspend' : 'Reject')),
               OutlinedButton(onPressed: () => _addFloat(c), child: const Text('Add float')),
+              OutlinedButton.icon(onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => CaptainProfilePage(api: api, captainId: c['id'] as String))),
+                  icon: const Icon(Icons.reviews_outlined, size: 18), label: const Text('Profile & feedback')),
               if (stages.isNotEmpty) OutlinedButton.icon(onPressed: () => _setCaptainStage(c, stages),
                   icon: const Icon(Icons.place, size: 18), label: const Text('Set stage')),
               IconButton(tooltip: 'Call', icon: const Icon(Icons.call, color: kBrand), onPressed: () => callNumber(c['phone'] as String?)),

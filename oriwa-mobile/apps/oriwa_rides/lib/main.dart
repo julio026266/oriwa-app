@@ -677,6 +677,32 @@ class _BookingPageState extends State<BookingPage> {
 
   void _snack(String m) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m))); }
 
+  /// After the stars: an optional comment for the captain's profile, like CattleMart's buyer feedback.
+  Future<String?> _askComment(int stars) async {
+    final ctl = TextEditingController();
+    final (label, color) = stars >= 4 ? ('Positive', kGood) : stars == 3 ? ('Neutral', kWarn) : ('Negative', kBad);
+    return showDialog<String>(context: context, builder: (ctx) => AlertDialog(
+      title: Row(children: [
+        Text('${'★' * stars}  ', style: const TextStyle(color: kAccent)),
+        OriwaBadge(icon: Icons.feedback_outlined, label: label, color: color),
+      ]),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Tell other riders about this trip (optional).'),
+        const SizedBox(height: 10),
+        TextField(controller: ctl, maxLength: 300, maxLines: 3, autofocus: true,
+            decoration: const InputDecoration(border: OutlineInputBorder(),
+                hintText: 'e.g. Polite captain, careful riding, arrived on time')),
+        const Text('Your first name shows with your comment on the captain\'s profile.',
+            style: TextStyle(color: Colors.black54, fontSize: 12)),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Skip')),
+        FilledButton(style: FilledButton.styleFrom(backgroundColor: kBrand),
+            onPressed: () => Navigator.pop(ctx, ctl.text), child: const Text('Send feedback')),
+      ],
+    ));
+  }
+
   // ------------------------------------------------------------ where
   Future<void> _locate() async {
     final p = await currentLatLng();
@@ -1235,7 +1261,10 @@ class _BookingPageState extends State<BookingPage> {
                     borderRadius: const BorderRadius.vertical(top: Radius.circular(13)),
                     child: SizedBox(height: 104, width: double.infinity, child: GestureDetector(
                       onTap: () => _showCar(c),
-                      child: _photo(c.photos['vehicle_outside']),
+                      child: Stack(fit: StackFit.expand, children: [
+                        _photo(c.photos['vehicle_outside']),
+                        if (c.verified) const Positioned(right: 4, bottom: 4, child: OriwaStamp(size: 46)),
+                      ]),
                     )),
                   ),
                   Padding(padding: const EdgeInsets.fromLTRB(10, 6, 10, 0), child: Column(
@@ -1284,12 +1313,19 @@ class _BookingPageState extends State<BookingPage> {
             const SizedBox(height: 10),
             const Text('Outside', style: TextStyle(fontWeight: FontWeight.w700)),
             ClipRRect(borderRadius: BorderRadius.circular(10), child: SizedBox(height: 200, width: double.infinity,
-                child: _photo(c.photos['vehicle_outside']))),
+                child: Stack(fit: StackFit.expand, children: [
+                  _photo(c.photos['vehicle_outside']),
+                  if (c.verified) const Positioned(right: 8, bottom: 8, child: OriwaStamp(size: 76)),
+                ]))),
             const SizedBox(height: 10),
             const Text('Inside', style: TextStyle(fontWeight: FontWeight.w700)),
             ClipRRect(borderRadius: BorderRadius.circular(10), child: SizedBox(height: 200, width: double.infinity,
                 child: _photo(c.photos['vehicle_inside']))),
             const SizedBox(height: 10),
+            Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => CaptainProfilePage(api: api, captainId: c.id))),
+              icon: const Icon(Icons.person_outline), label: const Text('Profile and rider feedback'))),
             Row(children: [
               Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))),
               const SizedBox(width: 8),
@@ -1335,7 +1371,11 @@ class _BookingPageState extends State<BookingPage> {
           style: TextStyle(color: Colors.grey[700]))),
         const Padding(padding: EdgeInsets.only(top: 10), child: LinearProgressIndicator(color: kAccent)),
       ],
-      if (c != null && (!t.status.isOver || t.status == TripStatus.completed)) Container(
+      if (c != null && (!t.status.isOver || t.status == TripStatus.completed)) InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => CaptainProfilePage(api: api, captainId: c.id, tripId: t.status.isOver ? null : t.id))),
+        child: Container(
         margin: const EdgeInsets.only(top: 12),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(color: _soft, borderRadius: BorderRadius.circular(14)),
@@ -1352,6 +1392,23 @@ class _BookingPageState extends State<BookingPage> {
                 safetyChecked: c.onTrip || c.online),
             if (t.assignedByHost) const Text('Allocated by Oriwa Host', style: TextStyle(color: kBrand2, fontSize: 12, fontWeight: FontWeight.w700)),
           ])),
+          const Icon(Icons.chevron_right, color: Colors.black38),
+        ]),
+      )),
+      if (c != null && !t.status.isOver) Container(
+        margin: const EdgeInsets.only(top: 10),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: const Color(0xFFEAF3FF), borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: kVerifiedBlue.withValues(alpha: 0.35))),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const VerifiedTick(size: 22, tooltip: false),
+          const SizedBox(width: 10),
+          Expanded(child: Text.rich(TextSpan(style: const TextStyle(height: 1.35, fontSize: 13.5), children: [
+            const TextSpan(text: 'Safety tip: ', style: TextStyle(fontWeight: FontWeight.w800)),
+            TextSpan(text: 'before you board, check the plate is ${c.plate ?? 'the one shown'}'
+                '${c.helmet != null && c.product == 'boda' ? ' and the helmet number is ${c.helmet}' : ''}, '
+                'and that the name has the blue tick. If anything is different, don\'t board. Tap Get help.'),
+          ]))),
         ]),
       ),
       TripContactBar(api: api, trip: t, myRole: 'rider'),
@@ -1375,7 +1432,9 @@ class _BookingPageState extends State<BookingPage> {
           icon: Icon(i <= (t.riderRating ?? stars) ? Icons.star : Icons.star_border, color: kAccent, size: 32),
           onPressed: t.riderRating != null ? null : () async {
             setState(() => stars = i);
-            try { await api.rateTrip(t.id, i); _snack('Thanks for rating $i★'); } on OriwaException catch (e) { _snack(e.message); }
+            final comment = await _askComment(i);
+            try { await api.rateTrip(t.id, i, comment: comment); _snack('Thanks for rating $i★'); }
+            on OriwaException catch (e) { _snack(e.message); }
           },
         )]),
       ],

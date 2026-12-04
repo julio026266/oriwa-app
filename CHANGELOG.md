@@ -1,5 +1,25 @@
 # Oriwa changelog
 
+## December 2026: CattleMart-style display, captain profiles and rider feedback
+
+Video walkthrough of all three apps: [demo/oriwa-all-apps-updates.mp4](demo/oriwa-all-apps-updates.mp4)
+
+**Database (live, migration `20261204113324_oriwa_profiles_feedback`)**
+- New `captain_feedback` table: one row per rated trip, with an optional comment of up to 300 characters.
+- `rate_trip(p_trip, p_stars, p_comment)`: older apps that send no comment still work.
+- New `captain_profile(p_captain)` function. Riders see a first name only and never a phone number.
+- 9 new database checks (222 in total).
+
+**Apps**
+- The verified tick is now a **blue rosette**, as in CattleMart.
+- A round **ORIWA CHECKED** stamp on verified captains' vehicle photos.
+- **Captain profile page**, like CattleMart's seller page: big initials avatar with the tick, rating, trips and months
+  with Oriwa. It also has **Call / WhatsApp** buttons (only while the trip is on), stage, vehicle photo, a "Verified by
+  Oriwa on [date]" panel and **feedback from riders** marked Positive / Neutral / Negative.
+- Riders can add a comment after rating a trip.
+- A **safety tip** on the trip screen: check the plate, the helmet number and the blue tick before boarding.
+- Profile buttons in Oriwa Captain ("My profile and rider feedback") and Oriwa Host ("Profile & feedback").
+
 ## December 2026: stages, verified ticks and captain badges
 
 Video walkthrough: [demo/oriwa-update-stages-badges.mp4](demo/oriwa-update-stages-badges.mp4)
