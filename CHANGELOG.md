@@ -2,6 +2,8 @@
 
 ## December 2026: CattleMart-style display, captain profiles and rider feedback
 
+Video walkthrough of all three apps: [demo/oriwa-all-apps-updates.mp4](demo/oriwa-all-apps-updates.mp4)
+
 **Database (live, migration `20261204113324_oriwa_profiles_feedback`)**
 - New `captain_feedback` table: one row per rated trip, with an optional comment of up to 300 characters.
 - `rate_trip(p_trip, p_stars, p_comment)`: older apps that send no comment still work.
