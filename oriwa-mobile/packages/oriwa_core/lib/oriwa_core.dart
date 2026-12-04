@@ -14,3 +14,4 @@ export 'src/chat_page.dart';
 export 'src/exit_guard.dart';
 export 'src/manual_pay.dart';
 export 'src/badges.dart';
+export 'src/captain_profile.dart';

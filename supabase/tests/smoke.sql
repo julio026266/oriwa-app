@@ -862,4 +862,39 @@ select public.admin_delete_stage(:'st1');
 reset role;
 select t.ok((select stage_id is null and stage_name is null from public.captains where id = :'cn_id'), 'deleting a stage clears it from captains');
 
+\echo '--- captain profile and rider feedback'
+select t.ok(exists (select 1 from public.captain_feedback where trip_id = :'t1' and stars = 4), 'a rating is kept as feedback');
+-- A completed trip that is still live (t1 is archived earlier on).
+insert into public.trips (rider_id, rider_name, captain_id, product, status, payment_method, pickup_lat, pickup_lng,
+  dropoff_lat, dropoff_lng, fare, completed_at, distance_m, duration_s, pickup_label, dropoff_label)
+select r.id, r.name, :'cn_id', 'boda', 'completed', 'cash', -0.544, 30.1375, -0.5465, 30.141, 3000, now(), 600, 180, 'Ishaka', 'KIU'
+from public.riders r where r.user_id = :'R1'
+returning id as fb_trip \gset
+select test_login(:'R1'); set role authenticated;
+select public.rate_trip(:'fb_trip', 5, '  Polite captain, safe riding  ');
+select t.expect_error(format('select public.rate_trip(%L, 5, %L)', :'fb_trip', repeat('x', 301)), 'under 300', 'long comments are refused');
+select public.rate_trip(:'fb_trip', 4);
+reset role;
+select t.ok((select stars = 4 and comment = 'Polite captain, safe riding' from public.captain_feedback where trip_id = :'fb_trip'),
+  'riders can comment, and re-rating keeps their comment');
+select test_login(:'R1'); set role authenticated;
+select public.captain_profile(:'cn_id') as prof \gset
+reset role;
+select t.ok((:'prof'::jsonb ->> 'positive')::int >= 1 and jsonb_array_length(:'prof'::jsonb -> 'feedback') >= 1,
+  'the profile counts positive feedback');
+select t.ok(not (:'prof'::jsonb ? 'phone') and position(' ' in :'prof'::jsonb ->> 'name') = 0,
+  'riders see a first name only and no phone number');
+select t.ok(exists (select 1 from jsonb_array_elements(:'prof'::jsonb -> 'feedback') e
+  where e ->> 'comment' = 'Polite captain, safe riding' and e ->> 'who' = 'Amooti'), 'comments show with the rider''s first name');
+select t.ok((select rating from public.captains where id = :'cn_id') =
+  (select round(avg(stars)::numeric, 1) from public.captain_feedback where captain_id = :'cn_id'), 'the rating is the average of all feedback');
+update public.captains set kyc = 'pending' where id = :'cf_id';
+select test_login(:'R1'); set role authenticated;
+select t.expect_error(format('select public.captain_profile(%L)', :'cf_id'), 'not found', 'unverified captains have no public profile');
+reset role;
+update public.captains set kyc = 'approved' where id = :'cf_id';
+select test_login(:'R1'); set role authenticated;
+select t.expect_error('select * from public.captain_feedback', 'permission denied', 'feedback is not readable directly');
+reset role;
+
 \echo 'PASS: all Oriwa Supabase database checks'

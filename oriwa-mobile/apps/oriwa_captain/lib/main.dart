@@ -534,6 +534,13 @@ class _CaptainHomeState extends State<CaptainHome> {
           icon: const Icon(Icons.edit_location_alt, size: 18),
           label: Text(c.stageName == null ? 'Choose your stage' : 'Change stage'),
         )),
+        Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+          style: TextButton.styleFrom(padding: EdgeInsets.zero, visualDensity: VisualDensity.compact),
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => CaptainProfilePage(api: api, captainId: c.id))),
+          icon: const Icon(Icons.reviews_outlined, size: 18),
+          label: const Text('My profile and rider feedback'),
+        )),
       ])),
       if (c.online && active.isEmpty)
         OutlinedButton(onPressed: busy ? null : () => _run(() => api.setStatus('offline'), "You're offline"), child: const Text('Go offline')),

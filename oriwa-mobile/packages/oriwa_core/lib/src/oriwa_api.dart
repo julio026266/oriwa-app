@@ -133,7 +133,12 @@ class OriwaApi {
     return row == null ? null : Trip.fromRow(row);
   }
 
-  Future<void> rateTrip(String tripId, int stars) => _rpc('rate_trip', {'p_trip': tripId, 'p_stars': stars});
+  Future<void> rateTrip(String tripId, int stars, {String? comment}) => _rpc('rate_trip',
+      {'p_trip': tripId, 'p_stars': stars, if (comment != null && comment.trim().isNotEmpty) 'p_comment': comment.trim()});
+
+  /// A captain's public profile: first name, verified tick, rating, trips, stage, vehicle and rider feedback.
+  Future<Map<String, dynamic>> captainProfile(String captainId) async =>
+      Map<String, dynamic>.from(await _rpc('captain_profile', {'p_captain': captainId}) as Map);
 
   Future<PaymentStart> payFare(String tripId, String network, String phone) =>
       _collect({'purpose': 'fare', 'trip_id': tripId, 'network': network, 'phone': phone}, 'Payment started');
